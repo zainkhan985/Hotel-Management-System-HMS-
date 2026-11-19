@@ -1,3 +1,108 @@
+-- =====================================================================
+--  Hotel Management System (HMS) - MySQL schema
+--  17 tables | InnoDB | utf8mb4 | requires MySQL 8.0.16 or later
+--  (CHECK constraints are silently ignored before 8.0.16)
+-- =====================================================================
+--  Conventions (from the data dictionary)
+--   * Every timestamp is stored in UTC; the app displays Asia/Karachi.
+--   * Money is DECIMAL(10,2). Prices are snapshotted into
+--     reservation_rooms.rate_per_night, service_orders.unit_price and
+--     invoice_items.unit_price.
+--   * Every FK is ON DELETE RESTRICT, except invoice_items.invoice_id,
+--     room_type_amenities.room_type_id and room_type_amenities.amenity_id
+--     (ON DELETE CASCADE).
+--   * Guests, reservations, stays, services and staff are never deleted:
+--     use a status or is_active instead.
+-- =====================================================================
+
+-- Version guard: must show 8.0.16 or later
+SELECT VERSION() AS mysql_version;
+
+CREATE DATABASE IF NOT EXISTS hotel_db
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_0900_ai_ci;
+USE hotel_db;
+
+-- UTC for this session. For a permanent setting add to my.ini / my.cnf:
+--   [mysqld]
+--   default-time-zone = '+00:00'
+-- (The Qt application must also run  SET time_zone = '+00:00';  on every connection.)
+SET time_zone = '+00:00';
+
+-- =====================================================================
+-- MODULE 1: STAFF AND ACCESS
+-- =====================================================================
+
+CREATE TABLE roles (
+  role_id      INT           NOT NULL AUTO_INCREMENT,
+  role_name    VARCHAR(50)   NOT NULL,
+  description  VARCHAR(255)  NULL DEFAULT NULL,
+  CONSTRAINT pk_roles PRIMARY KEY (role_id),
+  CONSTRAINT uq_roles_name UNIQUE (role_name)
+) ENGINE=InnoDB;
+
+CREATE TABLE staff (
+  staff_id       INT           NOT NULL AUTO_INCREMENT,
+  role_id        INT           NOT NULL,
+  first_name     VARCHAR(50)   NOT NULL,
+  last_name      VARCHAR(50)   NOT NULL,
+  username       VARCHAR(50)   NOT NULL,
+  password_hash  VARCHAR(255)  NOT NULL,            -- libsodium Argon2id encoded hash (salt included)
+  email          VARCHAR(100)  NULL DEFAULT NULL,
+  phone          VARCHAR(20)   NULL DEFAULT NULL,
+  hire_date      DATE          NULL DEFAULT NULL,
+  is_active      BOOLEAN       NOT NULL DEFAULT TRUE,
+  created_at     TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT pk_staff PRIMARY KEY (staff_id),
+  CONSTRAINT uq_staff_username UNIQUE (username),
+  CONSTRAINT uq_staff_email UNIQUE (email),
+  CONSTRAINT fk_staff_role FOREIGN KEY (role_id)
+    REFERENCES roles (role_id) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB;
+
+-- =====================================================================
+-- MODULE 2: GUESTS
+-- =====================================================================
+
+CREATE TABLE guests (
+  guest_id       INT           NOT NULL AUTO_INCREMENT,
+  first_name     VARCHAR(50)   NOT NULL,
+  last_name      VARCHAR(50)   NOT NULL,
+  gender         ENUM('M','F','Other') NULL DEFAULT NULL,
+  date_of_birth  DATE          NULL DEFAULT NULL,
+  email          VARCHAR(100)  NULL DEFAULT NULL,
+  phone          VARCHAR(20)   NOT NULL,
+  nationality    VARCHAR(50)   NULL DEFAULT NULL,
+  address        VARCHAR(255)  NULL DEFAULT NULL,
+  city           VARCHAR(50)   NULL DEFAULT NULL,
+  id_type        ENUM('CNIC','Passport','License','Other') NULL DEFAULT NULL,
+  id_number      VARCHAR(50)   NULL DEFAULT NULL,
+  created_at     TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT pk_guests PRIMARY KEY (guest_id),
+  -- ID fields are optional at booking, but must both be filled before check-in
+  CONSTRAINT uq_guests_id UNIQUE (id_type, id_number),
+  INDEX idx_guests_email (email),
+  INDEX idx_guests_phone (phone)
+) ENGINE=InnoDB;
+
+-- =====================================================================
+-- MODULE 3: ROOMS
+-- =====================================================================
+
+CREATE TABLE room_types (
+  room_type_id  INT            NOT NULL AUTO_INCREMENT,
+  name          VARCHAR(50)    NOT NULL,
+  description   TEXT           NULL,
+  base_price    DECIMAL(10,2)  NOT NULL,
+  max_adults    TINYINT        NOT NULL,
+  max_children  TINYINT        NOT NULL DEFAULT 0,
+  bed_type      VARCHAR(30)    NULL DEFAULT NULL,
+  CONSTRAINT pk_room_types PRIMARY KEY (room_type_id),
+  CONSTRAINT uq_room_types_name UNIQUE (name),
+  CONSTRAINT ck_room_types_price  CHECK (base_price > 0),
+  CONSTRAINT ck_room_types_adults CHECK (max_adults >= 1)
+) ENGINE=InnoDB;
+
 CREATE TABLE rooms (
   room_id       INT          NOT NULL AUTO_INCREMENT,
   room_number   VARCHAR(10)  NOT NULL,
