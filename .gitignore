@@ -1,0 +1,26 @@
+# Never upload secrets or local environment files
+.env
+.env.*
+!.env.example
+
+# Never upload dependencies or build folders
+node_modules/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+dist/
+build/
+.next/
+out/
+
+# Never upload OS or log files
+*.log
+.DS_Store
+Thumbs.db
+# Ignore everything at the root by default
+/*
+
+# Do not ignore .gitignore itself or the database folder
+!.gitignore
+!database/
