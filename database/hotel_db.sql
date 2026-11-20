@@ -200,3 +200,104 @@ CREATE TABLE stays (
 -- =====================================================================
 -- MODULE 5: SERVICES AND BILLING
 -- =====================================================================
+CREATE TABLE services (
+  service_id  INT            NOT NULL AUTO_INCREMENT,
+  name        VARCHAR(100)   NOT NULL,
+  category    ENUM('restaurant','laundry','spa','transport','minibar','other') NOT NULL DEFAULT 'other',
+  price       DECIMAL(10,2)  NOT NULL,
+  is_active   BOOLEAN        NOT NULL DEFAULT TRUE,
+  CONSTRAINT pk_services PRIMARY KEY (service_id),
+  CONSTRAINT uq_services_name UNIQUE (name),
+  CONSTRAINT ck_services_price CHECK (price >= 0)
+) ENGINE=InnoDB;
+
+CREATE TABLE service_orders (
+  order_id    INT            NOT NULL AUTO_INCREMENT,
+  stay_id     INT            NOT NULL,
+  service_id  INT            NOT NULL,
+  quantity    INT            NOT NULL DEFAULT 1,
+  unit_price  DECIMAL(10,2)  NOT NULL,                    -- price snapshot
+  status      ENUM('ordered','delivered','cancelled') NOT NULL DEFAULT 'ordered',
+  ordered_by  INT            NOT NULL,
+  ordered_at  TIMESTAMP      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT pk_service_orders PRIMARY KEY (order_id),
+  CONSTRAINT fk_so_stay FOREIGN KEY (stay_id)
+    REFERENCES stays (stay_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_so_service FOREIGN KEY (service_id)
+    REFERENCES services (service_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_so_ordered_by FOREIGN KEY (ordered_by)
+    REFERENCES staff (staff_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT ck_so_qty   CHECK (quantity > 0),
+  CONSTRAINT ck_so_price CHECK (unit_price >= 0)
+) ENGINE=InnoDB;
+-- Cancelled orders are not billed; ordered and delivered orders are billed.
+
+CREATE TABLE invoices (
+  invoice_id       INT            NOT NULL AUTO_INCREMENT,  -- shown as INV-0042
+  reservation_id   INT            NOT NULL,
+  issue_date       DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP,   -- UTC
+  subtotal         DECIMAL(10,2)  NOT NULL,                 -- sum of invoice lines (frozen)
+  tax_amount       DECIMAL(10,2)  NOT NULL DEFAULT 0,
+  discount_amount  DECIMAL(10,2)  NOT NULL DEFAULT 0,       -- Manager/Admin approved
+  total_amount     DECIMAL(10,2)  NOT NULL,
+  status           ENUM('issued','paid') NOT NULL DEFAULT 'issued',
+  generated_by     INT            NOT NULL,
+  CONSTRAINT pk_invoices PRIMARY KEY (invoice_id),
+  CONSTRAINT uq_invoices_reservation UNIQUE (reservation_id),   -- one invoice per reservation
+  CONSTRAINT fk_inv_reservation FOREIGN KEY (reservation_id)
+    REFERENCES reservations (reservation_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_inv_generated_by FOREIGN KEY (generated_by)
+    REFERENCES staff (staff_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT ck_inv_subtotal CHECK (subtotal >= 0),
+  CONSTRAINT ck_inv_tax      CHECK (tax_amount >= 0),
+  CONSTRAINT ck_inv_discount CHECK (discount_amount >= 0),
+  CONSTRAINT ck_inv_total    CHECK (total_amount = subtotal + tax_amount - discount_amount)
+) ENGINE=InnoDB;
+
+CREATE TABLE invoice_items (
+  item_id      INT            NOT NULL AUTO_INCREMENT,
+  invoice_id   INT            NOT NULL,
+  item_type    ENUM('room','service','penalty','other') NOT NULL,
+  stay_id      INT            NULL DEFAULT NULL,            -- room lines only
+  order_id     INT            NULL DEFAULT NULL,            -- service lines only
+  description  VARCHAR(255)   NOT NULL,
+  quantity     INT            NOT NULL,                     -- nights for room lines
+  unit_price   DECIMAL(10,2)  NOT NULL,                     -- price snapshot
+  CONSTRAINT pk_invoice_items PRIMARY KEY (item_id),
+  CONSTRAINT uq_ii_stay  UNIQUE (stay_id),                  -- a stay is billed once
+  CONSTRAINT uq_ii_order UNIQUE (order_id),                 -- an order is billed once
+  CONSTRAINT fk_ii_invoice FOREIGN KEY (invoice_id)
+    REFERENCES invoices (invoice_id) ON DELETE CASCADE ON UPDATE RESTRICT,
+  CONSTRAINT fk_ii_stay FOREIGN KEY (stay_id)
+    REFERENCES stays (stay_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_ii_order FOREIGN KEY (order_id)
+    REFERENCES service_orders (order_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT ck_ii_qty   CHECK (quantity > 0),
+  CONSTRAINT ck_ii_price CHECK (unit_price >= 0),
+  CONSTRAINT ck_ii_line_type CHECK (
+       (item_type = 'room'                AND stay_id IS NOT NULL AND order_id IS NULL)
+    OR (item_type = 'service'             AND stay_id IS NULL     AND order_id IS NOT NULL)
+    OR (item_type IN ('penalty','other')  AND stay_id IS NULL     AND order_id IS NULL)
+  )
+) ENGINE=InnoDB;
+
+CREATE TABLE payments (
+  payment_id       INT            NOT NULL AUTO_INCREMENT,
+  reservation_id   INT            NOT NULL,
+  amount           DECIMAL(10,2)  NOT NULL,                 -- negative = refund
+  method           ENUM('cash','card','bank_transfer','online','cheque') NOT NULL,
+  transaction_ref  VARCHAR(100)   NULL DEFAULT NULL,        -- required in C++ for card and bank_transfer
+  processed_by     INT            NOT NULL,
+  paid_at          DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP,   -- UTC
+  CONSTRAINT pk_payments PRIMARY KEY (payment_id),
+  CONSTRAINT fk_pay_reservation FOREIGN KEY (reservation_id)
+    REFERENCES reservations (reservation_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_pay_processed_by FOREIGN KEY (processed_by)
+    REFERENCES staff (staff_id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT ck_pay_amount CHECK (amount <> 0),
+  INDEX idx_pay_res_paid (reservation_id, paid_at)          -- invoice regeneration check
+) ENGINE=InnoDB;
+
+-- =====================================================================
+-- MODULE 6: OPERATIONS AND FEEDBACK
+-- =====================================================================
