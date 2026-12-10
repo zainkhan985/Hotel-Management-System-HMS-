@@ -1,0 +1,7 @@
+.vercel
+.env
+.env.local
+.env.example
+.next/
+node_modules/
+*.exe
