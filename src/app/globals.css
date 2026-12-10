@@ -3,15 +3,94 @@
 @tailwind utilities;
 
 :root {
-  --background: #0b1120;
-  --foreground: #f8fafc;
+  --sand: #F4EFE6;
+  --ivory: #FBF8F3;
+  --ivory-soft: #EFE9DE;
+  --sea: #1F4E5F;
+  --sea-text: #E8F1F0;
+  --coral: #E07A5F;
+  --coral-hover: #CC674C;
+  --seafoam: #8FBFB0;
+  --available: #5FA392;
+  --occupied: #E07A5F;
+  --cleaning: #E9B949;
+  --text: #22313A;
+  --muted: #6F7C82;
+  --radius: 14px;
+  --shadow: 0 2px 4px rgba(31, 78, 95, 0.05), 0 12px 32px rgba(31, 78, 95, 0.08);
 }
 
 body {
-  color: #f8fafc;
-  background-color: #0b1120;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background: var(--sand);
+  font-family: var(--font-jakarta), 'Plus Jakarta Sans', sans-serif;
+  color: var(--text);
   overflow-x: hidden;
+}
+
+h1, h2, .stat-number, .font-editorial {
+  font-family: var(--font-fraunces), 'Fraunces', Georgia, serif;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.sidebar {
+  background: var(--sea);
+  color: var(--sea-text);
+}
+
+.sidebar .active {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  color: #FFFFFF;
+}
+
+.btn-primary {
+  background: var(--coral);
+  color: #FFFFFF;
+  border-radius: 9999px;
+  transition: background-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.btn-primary:hover {
+  background: var(--coral-hover);
+}
+
+.btn-secondary {
+  background: var(--ivory);
+  color: var(--text);
+  border-radius: 9999px;
+  box-shadow: 0 1px 3px rgba(31, 78, 95, 0.08);
+  transition: background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.btn-secondary:hover {
+  background: #EFE9DE;
+}
+
+.card {
+  background: var(--ivory);
+  border: none;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.surface-subtle {
+  background: #F1ECE2;
+  border-radius: 10px;
+}
+
+.input-coastal {
+  background: #F4EFE6;
+  border: 1px solid rgba(31, 78, 95, 0.14);
+  color: var(--text);
+  border-radius: 10px;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.input-coastal:focus {
+  outline: none;
+  border-color: var(--sea);
+  box-shadow: 0 0 0 3px rgba(143, 191, 176, 0.28);
 }
 
 /* Custom scrollbars */
@@ -20,14 +99,14 @@ body {
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: #EBE4D8;
 }
 ::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 4px;
+  background: #B8C4C2;
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #8FBFB0;
 }
 
 @media print {

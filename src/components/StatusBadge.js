@@ -1,38 +1,45 @@
 import React from 'react';
 
-export default function StatusBadge({ status, type = 'room' }) {
+export default function StatusBadge({ status }) {
   const s = String(status || '').toLowerCase();
 
-  // Color mappings
+  // Sand & Sea soft pastel tints with dark readable text
   const map = {
     // Rooms
-    available: { bg: 'bg-emerald-500/15', text: 'text-emerald-400', border: 'border-emerald-500/30', label: 'Available' },
-    occupied: { bg: 'bg-rose-500/15', text: 'text-rose-400', border: 'border-rose-500/30', label: 'Occupied' },
-    cleaning: { bg: 'bg-amber-500/15', text: 'text-amber-400', border: 'border-amber-500/30', label: 'Cleaning' },
-    maintenance: { bg: 'bg-slate-500/20', text: 'text-slate-400', border: 'border-slate-500/30', label: 'Maintenance' },
+    available: { bg: 'bg-[#5FA392]/20', text: 'text-[#1E4D42]', dot: 'bg-[#5FA392]', label: 'Available' },
+    occupied: { bg: 'bg-[#E07A5F]/20', text: 'text-[#8F3B26]', dot: 'bg-[#E07A5F]', label: 'Occupied' },
+    cleaning: { bg: 'bg-[#E9B949]/25', text: 'text-[#73530B]', dot: 'bg-[#E9B949]', label: 'Cleaning' },
+    maintenance: { bg: 'bg-[#6F7C82]/15', text: 'text-[#22313A]', dot: 'bg-[#6F7C82]', label: 'Maintenance' },
 
     // Reservations
-    pending: { bg: 'bg-amber-500/15', text: 'text-amber-400', border: 'border-amber-500/30', label: 'Pending' },
-    confirmed: { bg: 'bg-blue-500/15', text: 'text-blue-400', border: 'border-blue-500/30', label: 'Confirmed' },
-    checked_in: { bg: 'bg-emerald-500/15', text: 'text-emerald-400', border: 'border-emerald-500/30', label: 'Checked In' },
-    checked_out: { bg: 'bg-slate-500/20', text: 'text-slate-300', border: 'border-slate-500/30', label: 'Checked Out' },
-    cancelled: { bg: 'bg-rose-500/15', text: 'text-rose-400', border: 'border-rose-500/30', label: 'Cancelled' },
-    no_show: { bg: 'bg-purple-500/15', text: 'text-purple-400', border: 'border-purple-500/30', label: 'No Show' },
+    pending: { bg: 'bg-[#E9B949]/25', text: 'text-[#73530B]', dot: 'bg-[#E9B949]', label: 'Pending' },
+    confirmed: { bg: 'bg-[#8FBFB0]/28', text: 'text-[#1F4E5F]', dot: 'bg-[#1F4E5F]', label: 'Confirmed' },
+    checked_in: { bg: 'bg-[#5FA392]/20', text: 'text-[#1E4D42]', dot: 'bg-[#5FA392]', label: 'Checked In' },
+    checked_out: { bg: 'bg-[#6F7C82]/15', text: 'text-[#22313A]', dot: 'bg-[#6F7C82]', label: 'Checked Out' },
+    cancelled: { bg: 'bg-[#E07A5F]/20', text: 'text-[#8F3B26]', dot: 'bg-[#E07A5F]', label: 'Cancelled' },
+    no_show: { bg: 'bg-[#E07A5F]/20', text: 'text-[#8F3B26]', dot: 'bg-[#E07A5F]', label: 'No Show' },
 
     // Invoices / Orders / Tasks
-    paid: { bg: 'bg-emerald-500/15', text: 'text-emerald-400', border: 'border-emerald-500/30', label: 'Paid' },
-    issued: { bg: 'bg-amber-500/15', text: 'text-amber-400', border: 'border-amber-500/30', label: 'Issued (Unpaid)' },
-    ordered: { bg: 'bg-blue-500/15', text: 'text-blue-400', border: 'border-blue-500/30', label: 'Ordered' },
-    delivered: { bg: 'bg-emerald-500/15', text: 'text-emerald-400', border: 'border-emerald-500/30', label: 'Delivered' },
-    in_progress: { bg: 'bg-blue-500/15', text: 'text-blue-400', border: 'border-blue-500/30', label: 'In Progress' },
-    done: { bg: 'bg-emerald-500/15', text: 'text-emerald-400', border: 'border-emerald-500/30', label: 'Completed' }
+    paid: { bg: 'bg-[#5FA392]/20', text: 'text-[#1E4D42]', dot: 'bg-[#5FA392]', label: 'Paid' },
+    issued: { bg: 'bg-[#E9B949]/25', text: 'text-[#73530B]', dot: 'bg-[#E9B949]', label: 'Issued (Unpaid)' },
+    ordered: { bg: 'bg-[#E07A5F]/18', text: 'text-[#8F3B26]', dot: 'bg-[#E07A5F]', label: 'Ordered' },
+    delivered: { bg: 'bg-[#5FA392]/20', text: 'text-[#1E4D42]', dot: 'bg-[#5FA392]', label: 'Delivered' },
+    in_progress: { bg: 'bg-[#8FBFB0]/28', text: 'text-[#1F4E5F]', dot: 'bg-[#1F4E5F]', label: 'In Progress' },
+    done: { bg: 'bg-[#5FA392]/20', text: 'text-[#1E4D42]', dot: 'bg-[#5FA392]', label: 'Completed' }
   };
 
-  const current = map[s] || { bg: 'bg-slate-700/30', text: 'text-slate-300', border: 'border-slate-600', label: status || 'Unknown' };
+  const current = map[s] || {
+    bg: 'bg-[#6F7C82]/15',
+    text: 'text-[#22313A]',
+    dot: 'bg-[#6F7C82]',
+    label: status || 'Unknown'
+  };
 
   return (
-    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${current.bg} ${current.text} ${current.border}`}>
-      <span className={`w-1.5 h-1.5 mr-1.5 rounded-full ${current.text.replace('text-', 'bg-')}`}></span>
+    <span
+      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${current.bg} ${current.text}`}
+    >
+      <span className={`w-1.5 h-1.5 mr-1.5 rounded-full ${current.dot}`}></span>
       {current.label}
     </span>
   );

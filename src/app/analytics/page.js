@@ -3,16 +3,18 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../lib/api';
 import Modal from '../../components/Modal';
+import StatusBadge from '../../components/StatusBadge';
 import {
-  BarChart3,
-  TrendingUp,
   CreditCard,
   BedDouble,
   Utensils,
   Star,
   PlusCircle,
-  Calendar,
-  DollarSign
+  TrendingUp,
+  TrendingDown,
+  Award,
+  Globe,
+  Users
 } from 'lucide-react';
 
 export default function AnalyticsPage() {
@@ -20,8 +22,8 @@ export default function AnalyticsPage() {
   const [feedbackList, setFeedbackList] = useState([]);
   const [feedbackStats, setFeedbackStats] = useState({});
   const [loading, setLoading] = useState(true);
+  const [profitView, setProfitView] = useState('month'); // 'month' | 'season'
 
-  // New feedback modal
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [feedbackStayId, setFeedbackStayId] = useState('');
   const [feedbackRating, setFeedbackRating] = useState(5);
@@ -61,7 +63,6 @@ export default function AnalyticsPage() {
     if (!feedbackStayId) return;
 
     try {
-      // Find stay_id from completed stay / reservation
       await api.submitFeedback({
         stay_id: Number(feedbackStayId),
         rating: Number(feedbackRating),
@@ -78,201 +79,571 @@ export default function AnalyticsPage() {
 
   if (loading) {
     return (
-      <div className="py-20 text-center text-slate-500 text-sm">
+      <div className="py-20 text-center text-[#6F7C82] text-sm">
         Calculating financial reports and metrics...
       </div>
     );
   }
 
-  const roomTypeRev = data?.roomTypeRevenue || [];
-  const serviceCatRev = data?.serviceCategoryRevenue || [];
+  const topRooms = data?.topRooms || [];
+  const roomTypeOccupancy = data?.roomTypeOccupancy || [];
+  const monthlyProfit = data?.monthlyProfit || [];
+  const seasonalProfit = data?.seasonalProfit || [];
+  const peakMonth = data?.peakMonth || null;
+  const lowestMonth = data?.lowestMonth || null;
+  const peakSeason = data?.peakSeason || null;
+  const lowestSeason = data?.lowestSeason || null;
+  const topStaff = data?.topStaff || [];
+  const channelPerformance = data?.channelPerformance || [];
+  const topServices = data?.topServices || [];
   const paymentMethods = data?.paymentMethods || [];
-  const monthlyRev = data?.monthlyRevenue || [];
+
+  const activeProfitRows = profitView === 'month' ? monthlyProfit : seasonalProfit;
+  const maxProfit = Math.max(...activeProfitRows.map((r) => Number(r.net_profit || 0)), 1);
+  const totalChannelBookings = channelPerformance.reduce((sum, c) => sum + Number(c.total_bookings || 0), 0);
 
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#1F4E5F]/10">
         <div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">Reports &amp; Analytics</h1>
-          <p className="text-sm text-slate-400 mt-1">
-            ADR, RevPAR, department revenues, cash collections, and guest satisfaction ratings.
+          <span className="text-[11px] uppercase tracking-[0.14em] text-[#1F4E5F] font-semibold block mb-1">
+            Performance Ledger
+          </span>
+          <h1 className="text-3xl text-[#1F4E5F]">Reports &amp; Analytics</h1>
+          <p className="text-sm text-[#6F7C82] mt-1">
+            Room occupancy rankings, peak &amp; lowest profit periods, staff &amp; channel performance, and guest ratings.
           </p>
         </div>
         <button
           onClick={() => setShowFeedbackModal(true)}
-          className="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs px-4 py-2.5 rounded-xl shadow-lg shadow-blue-600/20 transition"
+          className="btn-primary flex items-center gap-2 font-semibold text-xs px-5 py-2.5"
         >
           <PlusCircle className="w-4 h-4" />
           <span>Record Guest Feedback</span>
         </button>
       </div>
 
-      {/* KPI Cards Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
-          <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span>Average Daily Rate (ADR)</span>
-            <TrendingUp className="w-4 h-4 text-emerald-400" />
-          </div>
-          <div className="mt-2 text-2xl font-extrabold text-white font-mono">
+      {/* Top KPI Cards Grid */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-5">
+        <div className="card p-5">
+          <span className="text-xs text-[#6F7C82] font-medium block">Average Daily Rate (ADR)</span>
+          <div className="stat-number mt-2 text-2xl text-[#1F4E5F]">
             PKR {Number(data?.adr || 0).toLocaleString()}
           </div>
-          <p className="mt-1 text-[11px] text-slate-500">Per room night sold</p>
+          <p className="mt-1.5 text-[11px] text-[#6F7C82]">Per room night sold</p>
         </div>
 
-        <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
-          <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span>RevPAR</span>
-            <BedDouble className="w-4 h-4 text-blue-400" />
-          </div>
-          <div className="mt-2 text-2xl font-extrabold text-white font-mono">
+        <div className="card p-5">
+          <span className="text-xs text-[#6F7C82] font-medium block">RevPAR</span>
+          <div className="stat-number mt-2 text-2xl text-[#1F4E5F]">
             PKR {Number(data?.revpar || 0).toLocaleString()}
           </div>
-          <p className="mt-1 text-[11px] text-slate-500">Revenue per available room</p>
+          <p className="mt-1.5 text-[11px] text-[#6F7C82]">Revenue per available room</p>
         </div>
 
-        <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
-          <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span>Average Length of Stay</span>
-            <Calendar className="w-4 h-4 text-amber-400" />
+        <div className="card p-5">
+          <span className="text-xs text-[#6F7C82] font-medium block">Average Length of Stay</span>
+          <div className="stat-number mt-2 text-2xl text-[#1F4E5F]">
+            {data?.avg_nights || 0} <span className="text-sm font-sans font-normal text-[#6F7C82]">Nights</span>
           </div>
-          <div className="mt-2 text-2xl font-extrabold text-white">
-            {data?.avg_nights || 0} <span className="text-sm font-normal text-slate-400">Nights</span>
-          </div>
-          <p className="mt-1 text-[11px] text-slate-500">Avg booking lead time: {data?.avg_lead_days || 0}d</p>
+          <p className="mt-1.5 text-[11px] text-[#6F7C82]">Avg lead time: {data?.avg_lead_days || 0}d</p>
         </div>
 
-        <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
-          <div className="flex items-center justify-between text-slate-400 text-xs">
-            <span>Guest Rating</span>
-            <Star className="w-4 h-4 text-amber-400 fill-amber-400" />
-          </div>
-          <div className="mt-2 text-2xl font-extrabold text-white flex items-center gap-2">
+        <div className="card p-5">
+          <span className="text-xs text-[#6F7C82] font-medium block">Guest Rating</span>
+          <div className="stat-number mt-2 text-2xl text-[#1F4E5F] flex items-center gap-2">
             <span>{feedbackStats?.avg_rating || '5.0'}</span>
-            <span className="text-xs text-slate-400">/ 5.0</span>
+            <Star className="w-4 h-4 text-[#E9B949] fill-[#E9B949]" />
+            <span className="text-xs font-sans font-normal text-[#6F7C82]">/ 5.0</span>
           </div>
-          <p className="mt-1 text-[11px] text-slate-500">{feedbackStats?.total_reviews || 0} Verified Review(s)</p>
+          <p className="mt-1.5 text-[11px] text-[#6F7C82]">{feedbackStats?.total_reviews || 0} Verified Review(s)</p>
         </div>
       </div>
 
-      {/* Revenue Breakdown Sections */}
+      {/* 1. Most-Booked Room & Room Type Occupancy */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Room Revenue by Room Type */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+        {/* Top Booked Rooms */}
+        <div className="card p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-[#1F4E5F]/10 pb-3">
             <div className="flex items-center gap-2">
-              <BedDouble className="w-4 h-4 text-blue-400" />
-              <h3 className="font-semibold text-white text-sm">Room Revenue by Type</h3>
+              <Award className="w-4 h-4 text-[#E07A5F]" />
+              <h2 className="text-lg text-[#1F4E5F]">Most-Booked Rooms</h2>
             </div>
-            <span className="text-[11px] text-slate-500">From finalized invoice items</span>
+            <span className="text-[11px] text-[#6F7C82]">Ranked by confirmed &amp; completed stays</span>
           </div>
 
-          <div className="space-y-3">
-            {roomTypeRev.length === 0 ? (
-              <p className="text-slate-500 text-xs py-4 text-center">No room revenue data yet.</p>
-            ) : (
-              roomTypeRev.map((r, i) => (
-                <div key={i} className="flex items-center justify-between p-3 rounded-xl bg-slate-950/60 border border-slate-800/80 text-xs">
-                  <div>
-                    <span className="font-semibold text-white block">{r.room_type}</span>
-                    <span className="text-slate-500 text-[11px]">{r.room_nights} Room Night(s)</span>
+          {topRooms.length === 0 ? (
+            <p className="text-xs text-[#6F7C82] py-6 text-center">No room booking records yet.</p>
+          ) : (
+            <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
+              {topRooms.map((room, idx) => (
+                <div
+                  key={room.room_id}
+                  className="surface-subtle p-3.5 flex items-center justify-between gap-3 text-xs"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`w-6 h-6 rounded-full flex items-center justify-center font-mono text-[11px] font-bold flex-shrink-0 ${
+                        idx === 0
+                          ? 'bg-[#E07A5F] text-white'
+                          : idx === 1
+                          ? 'bg-[#1F4E5F] text-white'
+                          : 'bg-[#FBF8F3] text-[#1F4E5F]'
+                      }`}
+                    >
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-[#1F4E5F]">
+                          Room {room.room_number}
+                        </span>
+                        <span className="text-[#6F7C82] truncate">
+                          ({room.room_type} &bull; Floor {room.floor})
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[#6F7C82] mt-0.5">
+                        {room.bookings_count} booking(s) &bull; {room.booked_nights} night(s) &bull; {room.occupancy_pct}% 30d occ.
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-right">
-                    <span className="font-mono font-bold text-white block">PKR {Number(r.revenue).toLocaleString()}</span>
+                  <div className="text-right flex-shrink-0">
+                    <span className="font-mono font-bold text-[#1E4D42] block">
+                      PKR {Number(room.estimated_revenue || 0).toLocaleString()}
+                    </span>
+                    <StatusBadge status={room.status} />
                   </div>
                 </div>
-              ))
-            )}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Service Revenue by Category */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+        {/* Room Type Occupancy & Demand */}
+        <div className="card p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-[#1F4E5F]/10 pb-3">
             <div className="flex items-center gap-2">
-              <Utensils className="w-4 h-4 text-emerald-400" />
-              <h3 className="font-semibold text-white text-sm">Service Revenue by Category</h3>
+              <BedDouble className="w-4 h-4 text-[#5FA392]" />
+              <h2 className="text-lg text-[#1F4E5F]">Room Type Occupancy &amp; Demand</h2>
             </div>
-            <span className="text-[11px] text-slate-500">Delivered &amp; billed orders</span>
+            <span className="text-[11px] text-[#6F7C82]">Live + historical booking share</span>
           </div>
 
-          <div className="space-y-3">
-            {serviceCatRev.length === 0 ? (
-              <p className="text-slate-500 text-xs py-4 text-center">No service revenue recorded yet.</p>
-            ) : (
-              serviceCatRev.map((s, i) => (
-                <div key={i} className="flex items-center justify-between p-3 rounded-xl bg-slate-950/60 border border-slate-800/80 text-xs">
-                  <div>
-                    <span className="font-semibold text-white capitalize block">{s.category}</span>
-                    <span className="text-slate-500 text-[11px]">{s.units_sold} Units Billed</span>
+          {roomTypeOccupancy.length === 0 ? (
+            <p className="text-xs text-[#6F7C82] py-6 text-center">No room type data available.</p>
+          ) : (
+            <div className="space-y-3.5">
+              {roomTypeOccupancy.map((rt) => (
+                <div key={rt.room_type_id} className="surface-subtle p-4 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <span className="font-semibold text-[#1F4E5F] text-sm">{rt.room_type}</span>
+                      <span className="text-[#6F7C82] ml-2 text-[11px]">
+                        ({rt.currently_occupied}/{rt.total_rooms} occupied now)
+                      </span>
+                    </div>
+                    <span className="font-mono font-bold text-[#1F4E5F]">
+                      PKR {Number(rt.revenue || 0).toLocaleString()}
+                    </span>
                   </div>
-                  <div className="text-right">
-                    <span className="font-mono font-bold text-emerald-400 block">PKR {Number(s.revenue).toLocaleString()}</span>
+
+                  <div className="h-2 w-full bg-[#E6DFD1] rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#5FA392] rounded-full transition-all"
+                      style={{ width: `${Math.min(100, Number(rt.historical_occupancy_pct || 0))}%` }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-[#6F7C82]">
+                    <span>
+                      {rt.bookings_count} booking(s) &bull; {rt.booked_nights} room night(s)
+                    </span>
+                    <span className="font-mono text-[#1F4E5F] font-semibold">
+                      Live: {rt.current_occupancy_pct || 0}% &bull; 30d: {rt.historical_occupancy_pct || 0}%
+                    </span>
                   </div>
                 </div>
-              ))
-            )}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Cash Collections by Payment Method */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
-            <CreditCard className="w-4 h-4 text-purple-400" />
-            <h3 className="font-semibold text-white text-sm">Cash Collections by Payment Method</h3>
+      {/* 2. Highest- & Lowest-Profit Months / Seasons */}
+      <div className="card p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3.5 border-b border-[#1F4E5F]/10">
+          <div>
+            <h2 className="text-xl text-[#1F4E5F]">Highest- &amp; Lowest-Profit Months and Seasons</h2>
+            <p className="text-xs text-[#6F7C82] mt-0.5">
+              Net operating revenue (net payments after refunds, or invoiced subtotal less discounts excluding GST; operating costs not stored in DB).
+            </p>
           </div>
-          <span className="text-[11px] text-slate-500">Net of refunds</span>
+          <div className="flex items-center gap-1.5 bg-[#F4EFE6] p-1 rounded-full self-start">
+            <button
+              type="button"
+              onClick={() => setProfitView('month')}
+              className={`px-4 py-1.5 rounded-full text-xs font-semibold transition ${
+                profitView === 'month'
+                  ? 'bg-[#1F4E5F] text-white'
+                  : 'text-[#6F7C82] hover:text-[#22313A]'
+              }`}
+            >
+              By Month
+            </button>
+            <button
+              type="button"
+              onClick={() => setProfitView('season')}
+              className={`px-4 py-1.5 rounded-full text-xs font-semibold transition ${
+                profitView === 'season'
+                  ? 'bg-[#1F4E5F] text-white'
+                  : 'text-[#6F7C82] hover:text-[#22313A]'
+              }`}
+            >
+              By Season
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          {paymentMethods.map((pm, i) => (
-            <div key={i} className="bg-slate-950 p-4 rounded-xl border border-slate-800 text-center">
-              <span className="text-xs uppercase font-semibold text-slate-400 block tracking-wider">
-                {pm.method.replace('_', ' ')}
-              </span>
-              <span className="text-lg font-bold text-white font-mono block mt-1">
-                PKR {Number(pm.net_amount).toLocaleString()}
-              </span>
-              <span className="text-[11px] text-slate-500 block mt-0.5">{pm.transactions} transaction(s)</span>
+        {/* Peak & Lowest Highlight Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="p-4 rounded-[12px] bg-[#5FA392]/[0.16] flex items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <TrendingUp className="w-5 h-5 text-[#1E4D42] mt-0.5 flex-shrink-0" />
+              <div>
+                <span className="text-[11px] uppercase tracking-wider font-semibold text-[#1E4D42] block">
+                  Peak {profitView === 'month' ? 'Month' : 'Season'}
+                </span>
+                <span className="font-editorial text-xl text-[#1F4E5F] block mt-0.5">
+                  {profitView === 'month'
+                    ? peakMonth?.month_label || 'No data yet'
+                    : peakSeason?.season || 'No data yet'}
+                </span>
+                {(profitView === 'month' ? peakMonth : peakSeason) && (
+                  <span className="text-[11px] text-[#1E4D42] block mt-0.5">
+                    {profitView === 'month'
+                      ? `${peakMonth.season} · ${peakMonth.payments_count} payment(s), ${peakMonth.total_invoices} invoice(s)`
+                      : `${peakSeason.months_count} active month(s) · ${peakSeason.payments_count} payment(s)`}
+                  </span>
+                )}
+              </div>
             </div>
-          ))}
+            <div className="text-right">
+              <span className="stat-number text-2xl text-[#1E4D42]">
+                PKR {Number((profitView === 'month' ? peakMonth?.net_profit : peakSeason?.net_profit) || 0).toLocaleString()}
+              </span>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-[12px] bg-[#E9B949]/[0.20] flex items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <TrendingDown className="w-5 h-5 text-[#73530B] mt-0.5 flex-shrink-0" />
+              <div>
+                <span className="text-[11px] uppercase tracking-wider font-semibold text-[#73530B] block">
+                  Lowest {profitView === 'month' ? 'Month' : 'Season'}
+                </span>
+                <span className="font-editorial text-xl text-[#1F4E5F] block mt-0.5">
+                  {profitView === 'month'
+                    ? lowestMonth?.month_label || 'No data yet'
+                    : lowestSeason?.season || 'No data yet'}
+                </span>
+                {(profitView === 'month' ? lowestMonth : lowestSeason) && (
+                  <span className="text-[11px] text-[#73530B] block mt-0.5">
+                    {activeProfitRows.length === 1
+                      ? 'Only 1 period has recorded transactions so far'
+                      : profitView === 'month'
+                      ? `${lowestMonth.season} · Discounts PKR ${Number(lowestMonth.discounts || 0).toLocaleString()}`
+                      : `Refunds PKR ${Number(lowestSeason.refunds || 0).toLocaleString()}`}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="text-right">
+              <span className="stat-number text-2xl text-[#73530B]">
+                PKR {Number((profitView === 'month' ? lowestMonth?.net_profit : lowestSeason?.net_profit) || 0).toLocaleString()}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Period Comparison List */}
+        {activeProfitRows.length === 0 ? (
+          <div className="py-8 text-center text-xs text-[#6F7C82]">
+            No invoice or payment records available yet to compute monthly or seasonal profit.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {activeProfitRows.map((row) => {
+              const label = profitView === 'month' ? row.month_label : row.season;
+              const isPeak =
+                profitView === 'month'
+                  ? peakMonth && row.month === peakMonth.month
+                  : peakSeason && row.season === peakSeason.season;
+              const isLowest =
+                activeProfitRows.length > 1 &&
+                (profitView === 'month'
+                  ? lowestMonth && row.month === lowestMonth.month
+                  : lowestSeason && row.season === lowestSeason.season);
+              const pct = Math.max(4, Math.round((Number(row.net_profit || 0) / maxProfit) * 100));
+
+              return (
+                <div key={profitView === 'month' ? row.month : row.season} className="surface-subtle p-3.5 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-[#1F4E5F]">{label}</span>
+                      {profitView === 'month' && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#FBF8F3] text-[#6F7C82]">
+                          {row.season}
+                        </span>
+                      )}
+                      {isPeak && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#5FA392]/25 text-[#1E4D42] font-semibold">
+                          Peak
+                        </span>
+                      )}
+                      {isLowest && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#E9B949]/35 text-[#73530B] font-semibold">
+                          Lowest
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-4 font-mono">
+                      <span className="text-[#6F7C82] text-[11px]">
+                        Invoiced Net: PKR {Number(row.invoiced_net || 0).toLocaleString()}
+                      </span>
+                      <span className="font-bold text-[#1F4E5F]">
+                        PKR {Number(row.net_profit || 0).toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="h-2 w-full bg-[#E6DFD1] rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${isLowest ? 'bg-[#E9B949]' : 'bg-[#5FA392]'}`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* 3. Top Revenue-Generating Staff, Booking Channels & Add-On Services */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Top Revenue-Generating Staff */}
+        <div className="lg:col-span-7 card p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-[#1F4E5F]/10 pb-3">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#1F4E5F]" />
+              <h2 className="text-lg text-[#1F4E5F]">Top Revenue-Generating Staff</h2>
+            </div>
+            <span className="text-[11px] text-[#6F7C82]">Payments processed &amp; bookings value</span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs text-[#22313A]">
+              <thead className="bg-[#EFE9DE] text-[#6F7C82] font-semibold uppercase tracking-wider text-[10px]">
+                <tr>
+                  <th className="py-2.5 px-3">Staff</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-center">Bookings</th>
+                  <th className="py-2.5 px-3 text-center">POS Orders</th>
+                  <th className="py-2.5 px-3 text-right">Booking Value</th>
+                  <th className="py-2.5 px-3 text-right">Cash Processed</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1F4E5F]/10">
+                {topStaff.length === 0 ? (
+                  <tr>
+                    <td colSpan="6" className="py-8 text-center text-[#6F7C82]">
+                      No staff revenue activity recorded yet.
+                    </td>
+                  </tr>
+                ) : (
+                  topStaff.map((st) => (
+                    <tr key={st.staff_id} className="hover:bg-[#F4EFE6]/60">
+                      <td className="py-3 px-3">
+                        <div className="font-semibold text-[#1F4E5F]">{st.full_name}</div>
+                        <div className="text-[10px] text-[#6F7C82]">{st.role_name}</div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                            st.is_active
+                              ? 'bg-[#5FA392]/20 text-[#1E4D42]'
+                              : 'bg-[#E07A5F]/20 text-[#8F3B26]'
+                          }`}
+                        >
+                          {st.is_active ? 'Active' : 'Inactive'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-center font-mono">{st.bookings_created}</td>
+                      <td className="py-3 px-3 text-center font-mono">{st.orders_taken}</td>
+                      <td className="py-3 px-3 text-right font-mono text-[#6F7C82]">
+                        PKR {Number(st.bookings_value || 0).toLocaleString()}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-bold text-[#1E4D42]">
+                        PKR {Number(st.payments_processed || 0).toLocaleString()}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Booking Channels */}
+        <div className="lg:col-span-5 card p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-[#1F4E5F]/10 pb-3">
+            <div className="flex items-center gap-2">
+              <Globe className="w-4 h-4 text-[#E07A5F]" />
+              <h2 className="text-lg text-[#1F4E5F]">Booking Channels</h2>
+            </div>
+            <span className="text-[11px] text-[#6F7C82]">{totalChannelBookings} total booking(s)</span>
+          </div>
+
+          {channelPerformance.length === 0 ? (
+            <p className="text-xs text-[#6F7C82] py-8 text-center">No channel bookings recorded yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {channelPerformance.map((ch) => {
+                const share =
+                  totalChannelBookings > 0
+                    ? Math.round((Number(ch.total_bookings || 0) / totalChannelBookings) * 100)
+                    : 0;
+                return (
+                  <div key={ch.source} className="surface-subtle p-4 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-[#1F4E5F] capitalize text-sm">
+                        {String(ch.source || 'walk_in').replace('_', ' ')}
+                      </span>
+                      <span className="font-mono font-bold text-[#1E4D42]">
+                        PKR {Number(ch.net_paid || 0).toLocaleString()} paid
+                      </span>
+                    </div>
+                    <div className="h-2 w-full bg-[#E6DFD1] rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#E07A5F] rounded-full"
+                        style={{ width: `${share}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-[#6F7C82]">
+                      <span>
+                        {ch.active_bookings} active/completed &bull; {ch.cancelled_bookings} cancelled ({share}% share)
+                      </span>
+                      <span className="font-mono">
+                        Est: PKR {Number(ch.estimated_room_revenue || 0).toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Top Add-On Services & Payment Methods */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-7 card p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-[#1F4E5F]/10 pb-3">
+            <div className="flex items-center gap-2">
+              <Utensils className="w-4 h-4 text-[#5FA392]" />
+              <h2 className="text-lg text-[#1F4E5F]">Top Add-On Services</h2>
+            </div>
+            <span className="text-[11px] text-[#6F7C82]">Non-cancelled POS service orders</span>
+          </div>
+
+          <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+            {topServices.length === 0 ? (
+              <p className="text-[#6F7C82] text-xs py-4 text-center">No add-on services configured yet.</p>
+            ) : (
+              topServices.map((s) => (
+                <div key={s.service_id} className="flex items-center justify-between p-3.5 surface-subtle text-xs">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-[#1F4E5F]">{s.name}</span>
+                      <span className="text-[10px] uppercase px-2 py-0.5 rounded-full bg-[#FBF8F3] text-[#6F7C82]">
+                        {s.category}
+                      </span>
+                    </div>
+                    <span className="text-[#6F7C82] text-[11px] block mt-0.5">
+                      {s.orders_count} order(s) &bull; {s.units_sold} unit(s) sold &bull; Base PKR {Number(s.current_price || 0).toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="font-mono font-bold text-[#1E4D42] block">
+                      PKR {Number(s.revenue || 0).toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 card p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-[#1F4E5F]/10 pb-3">
+            <div className="flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-[#1F4E5F]" />
+              <h2 className="text-lg text-[#1F4E5F]">Cash Collections by Method</h2>
+            </div>
+            <span className="text-[11px] text-[#6F7C82]">Net of refunds</span>
+          </div>
+
+          {paymentMethods.length === 0 ? (
+            <p className="text-xs text-[#6F7C82] py-8 text-center">No payments recorded yet.</p>
+          ) : (
+            <div className="grid grid-cols-2 gap-3.5">
+              {paymentMethods.map((pm, i) => (
+                <div key={i} className="surface-subtle p-4 text-center">
+                  <span className="text-[11px] uppercase font-semibold text-[#6F7C82] block tracking-wider">
+                    {pm.method.replace('_', ' ')}
+                  </span>
+                  <span className="stat-number text-lg text-[#1F4E5F] block mt-1">
+                    PKR {Number(pm.net_amount).toLocaleString()}
+                  </span>
+                  <span className="text-[11px] text-[#6F7C82] block mt-0.5">{pm.transactions} transaction(s)</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
       {/* Guest Feedback & Reviews */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+      <div className="card p-6 space-y-4">
+        <div className="flex items-center justify-between border-b border-[#1F4E5F]/10 pb-3">
           <div className="flex items-center gap-2">
-            <Star className="w-4 h-4 text-amber-400" />
-            <h3 className="font-semibold text-white text-sm">Verified Guest Feedback</h3>
+            <Star className="w-4 h-4 text-[#E9B949]" />
+            <h2 className="text-lg text-[#1F4E5F]">Verified Guest Feedback</h2>
           </div>
-          <span className="text-[11px] text-slate-500">Post-checkout guest ratings</span>
+          <span className="text-[11px] text-[#6F7C82]">Post-checkout guest ratings</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {feedbackList.length === 0 ? (
-            <p className="text-slate-500 text-xs py-8 text-center col-span-2">
-              No feedback entries recorded yet.
+            <p className="text-[#6F7C82] text-xs py-8 text-center col-span-2">
+              No guest reviews recorded yet.
             </p>
           ) : (
             feedbackList.map((f) => (
-              <div key={f.feedback_id} className="p-4 bg-slate-950/70 border border-slate-800 rounded-xl space-y-2 text-xs">
+              <div key={f.feedback_id} className="p-4 surface-subtle space-y-2 text-xs">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-white">{f.guest_name}</span>
-                    <span className="text-slate-500">&bull; Room {f.room_number}</span>
+                    <span className="font-bold text-[#1F4E5F]">{f.guest_name}</span>
+                    <span className="text-[#6F7C82]">&bull; Room {f.room_number}</span>
                   </div>
-                  <div className="flex items-center text-amber-400 font-bold">
+                  <div className="flex items-center text-[#E9B949]">
                     {Array.from({ length: f.rating }).map((_, i) => (
-                      <Star key={i} className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                      <Star key={i} className="w-3.5 h-3.5 fill-[#E9B949] text-[#E9B949]" />
                     ))}
                   </div>
                 </div>
-                <p className="text-slate-300 italic">&ldquo;{f.comments}&rdquo;</p>
-                <div className="text-[10px] text-slate-500 font-mono">
+                <p className="text-[#22313A] italic">&ldquo;{f.comments}&rdquo;</p>
+                <div className="text-[10px] text-[#6F7C82] font-mono">
                   Recorded: {f.created_at}
                 </div>
               </div>
@@ -290,12 +661,12 @@ export default function AnalyticsPage() {
       >
         <form onSubmit={handleSubmitFeedback} className="space-y-4 text-xs">
           <div>
-            <label className="text-slate-400 block mb-1 font-medium">Select Finished Stay *</label>
+            <label className="text-[#6F7C82] block mb-1 font-medium">Select Finished Stay *</label>
             <select
               required
               value={feedbackStayId}
               onChange={(e) => setFeedbackStayId(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white"
+              className="w-full input-coastal px-3 py-2"
             >
               <option value="">-- Choose Completed Stay --</option>
               {completedStays.map((r) => (
@@ -307,20 +678,20 @@ export default function AnalyticsPage() {
           </div>
 
           <div>
-            <label className="text-slate-400 block mb-1 font-medium">Rating (1 to 5 Stars)</label>
-            <div className="flex items-center gap-3">
+            <label className="text-[#6F7C82] block mb-1 font-medium">Rating (1 to 5 Stars)</label>
+            <div className="flex items-center gap-2.5">
               {[1, 2, 3, 4, 5].map((star) => (
                 <button
                   key={star}
                   type="button"
                   onClick={() => setFeedbackRating(star)}
-                  className={`p-2 rounded-lg border flex items-center gap-1 ${
+                  className={`p-2 rounded-[10px] flex items-center gap-1 transition ${
                     feedbackRating >= star
-                      ? 'bg-amber-500/20 border-amber-500 text-amber-400 font-bold'
-                      : 'bg-slate-950 border-slate-800 text-slate-500'
+                      ? 'bg-[#E9B949]/30 text-[#73530B] font-bold'
+                      : 'bg-[#F4EFE6] text-[#6F7C82]'
                   }`}
                 >
-                  <Star className={`w-4 h-4 ${feedbackRating >= star ? 'fill-amber-400' : ''}`} />
+                  <Star className={`w-4 h-4 ${feedbackRating >= star ? 'fill-[#E9B949] text-[#E9B949]' : ''}`} />
                   <span>{star}</span>
                 </button>
               ))}
@@ -328,28 +699,28 @@ export default function AnalyticsPage() {
           </div>
 
           <div>
-            <label className="text-slate-400 block mb-1 font-medium">Guest Comments</label>
+            <label className="text-[#6F7C82] block mb-1 font-medium">Guest Comments</label>
             <textarea
               rows="3"
               required
               value={feedbackComments}
               onChange={(e) => setFeedbackComments(e.target.value)}
               placeholder="e.g. Excellent service, clean room, breakfast was delicious!"
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-white"
+              className="w-full input-coastal p-3"
             />
           </div>
 
-          <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
+          <div className="flex justify-end gap-3 pt-3 border-t border-[#1F4E5F]/10">
             <button
               type="button"
               onClick={() => setShowFeedbackModal(false)}
-              className="px-4 py-2 text-slate-400 hover:text-white"
+              className="px-4 py-2 text-[#6F7C82] hover:text-[#22313A]"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="bg-blue-600 hover:bg-blue-500 text-white font-semibold px-4 py-2 rounded-xl transition"
+              className="btn-primary font-semibold px-5 py-2"
             >
               Save Feedback
             </button>

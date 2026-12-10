@@ -12,10 +12,22 @@ export async function apiFetch(endpoint, options = {}) {
   const url = `${API_BASE}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
 
   try {
-    const res = await fetch(url, {
+    let res = await fetch(url, {
+      credentials: 'same-origin',
       ...options,
       headers
     });
+
+    if (res.status === 401 && token && typeof window !== 'undefined') {
+      localStorage.removeItem('hms_token');
+      const retryHeaders = { ...headers };
+      delete retryHeaders.Authorization;
+      res = await fetch(url, {
+        credentials: 'same-origin',
+        ...options,
+        headers: retryHeaders
+      });
+    }
 
     const data = await res.json().catch(() => ({}));
 
@@ -104,6 +116,7 @@ export const api = {
   createStaff: (data) => apiFetch('/staff', { method: 'POST', body: JSON.stringify(data) }),
   updateStaff: (id, data) => apiFetch(`/staff/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   toggleStaffStatus: (id, is_active) => apiFetch(`/staff/${id}/status`, { method: 'PUT', body: JSON.stringify({ is_active }) }),
+  deleteStaff: (id) => apiFetch(`/staff/${id}`, { method: 'DELETE' }),
 
   // System & Integrity
   getSystemHealth: () => apiFetch('/system/health'),

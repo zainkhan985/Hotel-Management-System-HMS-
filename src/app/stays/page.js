@@ -3,33 +3,30 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { api } from '../../lib/api';
-import StatusBadge from '../../components/StatusBadge';
 import Modal from '../../components/Modal';
 import {
   KeyRound,
   CheckCircle2,
   AlertTriangle,
-  Clock,
-  User,
   BedDouble,
-  FileCheck,
-  Receipt,
-  Utensils,
-  ArrowRight
+  Utensils
 } from 'lucide-react';
 
 export default function StaysPage() {
   const [inHouse, setInHouse] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('in_house'); // 'in_house' | 'check_in'
+  const [activeTab, setActiveTab] = useState('in_house');
 
-  // Confirmed reservations waiting for check-in
   const [confirmedReservations, setConfirmedReservations] = useState([]);
 
-  // Check-in modal or inline guest ID completion
   const [selectedResForCheckIn, setSelectedResForCheckIn] = useState(null);
   const [idType, setIdType] = useState('CNIC');
   const [idNumber, setIdNumber] = useState('');
+
+  // Check-out confirmation modal state
+  const [selectedStayForCheckOut, setSelectedStayForCheckOut] = useState(null);
+  const [waiveLateFee, setWaiveLateFee] = useState(false);
+  const [checkingOut, setCheckingOut] = useState(false);
 
   async function loadData() {
     try {
@@ -71,12 +68,10 @@ export default function StaysPage() {
     e.preventDefault();
     if (!selectedResForCheckIn) return;
     try {
-      // Update guest ID
       await api.updateGuest(selectedResForCheckIn.guest_id, {
         id_type: idType,
         id_number: idNumber
       });
-      // Then check in
       await api.checkIn(selectedResForCheckIn.reservation_id);
       alert(`Guest ID recorded and reservation ${selectedResForCheckIn.code} checked in!`);
       setSelectedResForCheckIn(null);
@@ -86,39 +81,55 @@ export default function StaysPage() {
     }
   }
 
-  async function handleCheckOut(reservationId, stayId) {
-    if (!confirm('Are you sure you want to process check-out? Room will be set to Cleaning and housekeeping will be notified.')) {
-      return;
-    }
+  function openCheckOutModal(stay) {
+    setSelectedStayForCheckOut(stay);
+    setWaiveLateFee(false);
+  }
+
+  async function confirmCheckOut() {
+    if (!selectedStayForCheckOut) return;
+    const { reservation_id, stay_id, days_overdue } = selectedStayForCheckOut;
+    const isOverdue = Number(days_overdue || 0) > 0;
+
     try {
-      await api.checkOut(reservationId, stayId ? [stayId] : null);
+      setCheckingOut(true);
+      await api.checkOut(reservation_id, stay_id ? [stay_id] : null);
+      const queryParams = new URLSearchParams({ resId: String(reservation_id) });
+      if (isOverdue && waiveLateFee) {
+        queryParams.set('waiveLateFee', '1');
+      }
       alert('Check-out completed! Room marked for cleaning. Redirecting to billing...');
-      window.location.href = `/billing?resId=${reservationId}`;
+      window.location.href = `/billing?${queryParams.toString()}`;
     } catch (err) {
       alert(err.message || 'Check-out failed');
+    } finally {
+      setCheckingOut(false);
     }
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#1F4E5F]/10">
         <div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">Check-In &amp; Check-Out Desk</h1>
-          <p className="text-sm text-slate-400 mt-1">
+          <span className="text-[11px] uppercase tracking-[0.14em] text-[#1F4E5F] font-semibold block mb-1">
+            Guest Reception
+          </span>
+          <h1 className="text-3xl text-[#1F4E5F]">Check-In &amp; Check-Out Desk</h1>
+          <p className="text-sm text-[#6F7C82] mt-1">
             Enforce ID validation, room readiness checks, active stays, and post-checkout housekeeping handoff.
           </p>
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-3 border-b border-slate-800 pb-3">
+      <div className="flex items-center gap-3">
         <button
           onClick={() => setActiveTab('in_house')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
+          className={`flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold transition ${
             activeTab === 'in_house'
-              ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
-              : 'bg-slate-900 text-slate-400 hover:text-white hover:bg-slate-800'
+              ? 'bg-[#1F4E5F] text-white'
+              : 'bg-[#FBF8F3] text-[#6F7C82] hover:text-[#22313A] shadow-[0_2px_8px_rgba(31,78,95,0.06)]'
           }`}
         >
           <BedDouble className="w-4 h-4" />
@@ -127,10 +138,10 @@ export default function StaysPage() {
 
         <button
           onClick={() => setActiveTab('check_in')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
+          className={`flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-semibold transition ${
             activeTab === 'check_in'
-              ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
-              : 'bg-slate-900 text-slate-400 hover:text-white hover:bg-slate-800'
+              ? 'bg-[#1F4E5F] text-white'
+              : 'bg-[#FBF8F3] text-[#6F7C82] hover:text-[#22313A] shadow-[0_2px_8px_rgba(31,78,95,0.06)]'
           }`}
         >
           <KeyRound className="w-4 h-4" />
@@ -140,82 +151,99 @@ export default function StaysPage() {
 
       {/* TAB 1: IN-HOUSE STAYS */}
       {activeTab === 'in_house' && (
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+        <div className="card overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-300">
-              <thead className="bg-slate-950/60 border-b border-slate-800 text-slate-400 font-semibold uppercase tracking-wider text-[11px]">
+            <table className="w-full text-left text-xs text-[#22313A]">
+              <thead className="bg-[#EFE9DE] text-[#6F7C82] font-semibold uppercase tracking-wider text-[11px]">
                 <tr>
-                  <th className="py-3.5 px-4">Room</th>
-                  <th className="py-3.5 px-4">Guest Name</th>
-                  <th className="py-3.5 px-4">Checked In At</th>
-                  <th className="py-3.5 px-4">Scheduled Departure</th>
-                  <th className="py-3.5 px-4">Room Orders</th>
-                  <th className="py-3.5 px-4 text-center">Actions</th>
+                  <th className="py-3.5 px-5">Room</th>
+                  <th className="py-3.5 px-5">Guest Name</th>
+                  <th className="py-3.5 px-5">Checked In At</th>
+                  <th className="py-3.5 px-5">Scheduled Departure</th>
+                  <th className="py-3.5 px-5">Room Orders</th>
+                  <th className="py-3.5 px-5 text-center">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-[#1F4E5F]/10">
                 {loading ? (
                   <tr>
-                    <td colSpan="6" className="py-12 text-center text-slate-500">
+                    <td colSpan="6" className="py-12 text-center text-[#6F7C82]">
                       Loading in-house stays...
                     </td>
                   </tr>
                 ) : inHouse.length === 0 ? (
                   <tr>
-                    <td colSpan="6" className="py-12 text-center text-slate-500">
-                      No guests currently in-house.
+                    <td colSpan="6" className="py-12 text-center text-[#6F7C82]">
+                      All rooms are currently vacant. No guests in-house.
                     </td>
                   </tr>
                 ) : (
                   inHouse.map((stay) => {
-                    const isOverdue = stay.days_overdue > 0;
+                    const overdueDays = Number(stay.days_overdue || 0);
+                    const isOverdue = overdueDays > 0;
+                    const lateFee = Number(
+                      stay.estimated_late_fee ?? overdueDays * Number(stay.rate_per_night || 0)
+                    );
+
                     return (
-                      <tr key={stay.stay_id} className="hover:bg-slate-800/40 transition">
-                        <td className="py-3.5 px-4">
-                          <span className="text-base font-extrabold text-white font-mono block">
+                      <tr
+                        key={stay.stay_id}
+                        className={`transition-colors ${
+                          isOverdue ? 'bg-[#E07A5F]/6 hover:bg-[#E07A5F]/12' : 'hover:bg-[#F4EFE6]/60'
+                        }`}
+                      >
+                        <td className="py-3.5 px-5">
+                          <span className="text-base font-bold text-[#1F4E5F] font-mono block">
                             Room {stay.room_number}
                           </span>
-                          <span className="text-[11px] text-slate-400">
+                          <span className="text-[11px] text-[#6F7C82]">
                             {stay.room_type} (Floor {stay.floor})
                           </span>
                         </td>
-                        <td className="py-3.5 px-4">
-                          <div className="font-semibold text-white">{stay.guest_name}</div>
-                          <div className="text-[11px] text-slate-400">{stay.guest_phone}</div>
-                          <div className="text-[10px] text-blue-400 font-mono mt-0.5">{stay.res_code}</div>
+                        <td className="py-3.5 px-5">
+                          <div className="font-semibold text-[#22313A]">{stay.guest_name}</div>
+                          <div className="text-[11px] text-[#6F7C82]">{stay.guest_phone}</div>
+                          <div className="text-[10px] text-[#1F4E5F] font-mono mt-0.5">{stay.res_code}</div>
                         </td>
-                        <td className="py-3.5 px-4 font-mono text-slate-300">
+                        <td className="py-3.5 px-5 font-mono text-[#6F7C82]">
                           {stay.actual_check_in}
                         </td>
-                        <td className="py-3.5 px-4">
-                          <div className="font-semibold text-white">{stay.check_out_date}</div>
+                        <td className="py-3.5 px-5">
+                          <div className="font-semibold text-[#1F4E5F]">{stay.check_out_date}</div>
                           {isOverdue && (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded-full mt-1">
-                              <AlertTriangle className="w-3 h-3" />
-                              {stay.days_overdue} day(s) overdue!
-                            </span>
+                            <div className="mt-1 space-y-1">
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#8F3B26] bg-[#E07A5F]/20 px-2.5 py-0.5 rounded-full">
+                                <AlertTriangle className="w-3 h-3" />
+                                {overdueDays} day(s) overdue!
+                              </span>
+                              {lateFee > 0 && (
+                                <div className="text-[11px] font-mono font-semibold text-[#8F3B26]">
+                                  Late fine: PKR {lateFee.toLocaleString()}
+                                </div>
+                              )}
+                            </div>
                           )}
                         </td>
-                        <td className="py-3.5 px-4">
+                        <td className="py-3.5 px-5">
                           <Link
                             href="/services"
-                            className="inline-flex items-center gap-1 text-slate-400 hover:text-blue-400 transition"
+                            className="inline-flex items-center gap-1.5 text-[#6F7C82] hover:text-[#1F4E5F] transition"
                           >
                             <Utensils className="w-3.5 h-3.5" />
                             <span>{stay.service_orders_count || 0} order(s)</span>
                           </Link>
                         </td>
-                        <td className="py-3.5 px-4 text-center">
-                          <div className="flex items-center justify-center gap-2">
+                        <td className="py-3.5 px-5 text-center">
+                          <div className="flex items-center justify-center gap-2.5">
                             <Link
                               href={`/services?stayId=${stay.stay_id}`}
-                              className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1.5 rounded-lg transition"
+                              className="btn-secondary text-xs px-3.5 py-1.5"
                             >
                               + Order
                             </Link>
                             <button
-                              onClick={() => handleCheckOut(stay.reservation_id, stay.stay_id)}
-                              className="text-xs bg-amber-600 hover:bg-amber-500 text-white font-semibold px-3 py-1.5 rounded-lg transition"
+                              onClick={() => openCheckOutModal(stay)}
+                              className="btn-primary text-xs font-semibold px-4 py-1.5"
                             >
                               Check Out
                             </button>
@@ -233,63 +261,63 @@ export default function StaysPage() {
 
       {/* TAB 2: ARRIVALS FOR CHECK-IN */}
       {activeTab === 'check_in' && (
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-          <div className="p-4 bg-slate-950/40 border-b border-slate-800 text-xs text-slate-400 flex items-center justify-between">
+        <div className="card overflow-hidden">
+          <div className="p-4 bg-[#EFE9DE] text-xs text-[#6F7C82] flex items-center justify-between">
             <span>Confirmed reservations ready for check-in today:</span>
-            <span className="text-[11px] text-slate-500">
-              Note: ID Type and Number must be verified prior to key release (Query 5.1).
+            <span className="text-[11px]">
+              ID Type and Number must be verified prior to key release.
             </span>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-300">
-              <thead className="bg-slate-950/60 border-b border-slate-800 text-slate-400 font-semibold uppercase tracking-wider text-[11px]">
+            <table className="w-full text-left text-xs text-[#22313A]">
+              <thead className="bg-[#EFE9DE]/70 text-[#6F7C82] font-semibold uppercase tracking-wider text-[11px]">
                 <tr>
-                  <th className="py-3.5 px-4">Code</th>
-                  <th className="py-3.5 px-4">Guest</th>
-                  <th className="py-3.5 px-4">Rooms</th>
-                  <th className="py-3.5 px-4">Arrival Date</th>
-                  <th className="py-3.5 px-4">ID Status</th>
-                  <th className="py-3.5 px-4 text-center">Action</th>
+                  <th className="py-3.5 px-5">Code</th>
+                  <th className="py-3.5 px-5">Guest</th>
+                  <th className="py-3.5 px-5">Rooms</th>
+                  <th className="py-3.5 px-5">Arrival Date</th>
+                  <th className="py-3.5 px-5">ID Status</th>
+                  <th className="py-3.5 px-5 text-center">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-[#1F4E5F]/10">
                 {confirmedReservations.length === 0 ? (
                   <tr>
-                    <td colSpan="6" className="py-12 text-center text-slate-500">
-                      No confirmed bookings waiting for check-in.
+                    <td colSpan="6" className="py-12 text-center text-[#6F7C82]">
+                      A quiet desk — no confirmed bookings waiting for check-in.
                     </td>
                   </tr>
                 ) : (
                   confirmedReservations.map((res) => (
-                    <tr key={res.reservation_id} className="hover:bg-slate-800/40 transition">
-                      <td className="py-3.5 px-4 font-mono font-bold text-blue-400">
+                    <tr key={res.reservation_id} className="hover:bg-[#F4EFE6]/60 transition-colors">
+                      <td className="py-3.5 px-5 font-mono font-bold text-[#1F4E5F]">
                         {res.code}
                       </td>
-                      <td className="py-3.5 px-4">
-                        <div className="font-semibold text-white">{res.guest_name}</div>
-                        <div className="text-[11px] text-slate-400">{res.guest_phone}</div>
+                      <td className="py-3.5 px-5">
+                        <div className="font-semibold text-[#22313A]">{res.guest_name}</div>
+                        <div className="text-[11px] text-[#6F7C82]">{res.guest_phone}</div>
                       </td>
-                      <td className="py-3.5 px-4 font-medium text-slate-200">
+                      <td className="py-3.5 px-5 font-medium text-[#1F4E5F]">
                         Room {res.room_numbers || 'Assigned'}
                       </td>
-                      <td className="py-3.5 px-4 font-mono">
+                      <td className="py-3.5 px-5 font-mono text-[#6F7C82]">
                         {res.check_in_date}
                       </td>
-                      <td className="py-3.5 px-4">
+                      <td className="py-3.5 px-5">
                         {res.id_complete ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1E4D42] bg-[#5FA392]/20 px-2.5 py-0.5 rounded-full">
                             <CheckCircle2 className="w-3.5 h-3.5" /> ID Verified
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#73530B] bg-[#E9B949]/25 px-2.5 py-0.5 rounded-full">
                             <AlertTriangle className="w-3.5 h-3.5" /> Missing ID
                           </span>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-center">
+                      <td className="py-3.5 px-5 text-center">
                         <button
                           onClick={() => handleCheckIn(res)}
-                          className="bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs px-3.5 py-1.5 rounded-lg shadow-sm transition"
+                          className="btn-primary font-semibold text-xs px-4 py-1.5"
                         >
                           Check In Now
                         </button>
@@ -303,6 +331,83 @@ export default function StaysPage() {
         </div>
       )}
 
+      {/* CHECK-OUT CONFIRMATION MODAL */}
+      <Modal
+        isOpen={Boolean(selectedStayForCheckOut)}
+        onClose={() => !checkingOut && setSelectedStayForCheckOut(null)}
+        title="Confirm Guest Check-Out"
+        maxWidth="max-w-md"
+      >
+        {selectedStayForCheckOut && (() => {
+          const overdueDays = Number(selectedStayForCheckOut.days_overdue || 0);
+          const isOverdue = overdueDays > 0;
+          const lateFee = Number(
+            selectedStayForCheckOut.estimated_late_fee ??
+              overdueDays * Number(selectedStayForCheckOut.rate_per_night || 0)
+          );
+
+          return (
+            <div className="space-y-4 text-xs">
+              <div className="surface-subtle p-3.5 space-y-1 text-[#22313A]">
+                <div className="font-semibold text-[#1F4E5F] text-sm">
+                  Room {selectedStayForCheckOut.room_number} — {selectedStayForCheckOut.guest_name}
+                </div>
+                <div className="text-[#6F7C82]">
+                  Reservation <span className="font-mono">{selectedStayForCheckOut.res_code}</span> · Scheduled Departure:{' '}
+                  <span className="font-semibold text-[#22313A]">{selectedStayForCheckOut.check_out_date}</span>
+                </div>
+              </div>
+
+              {isOverdue && (
+                <div className="bg-[#E07A5F]/15 border border-[#E07A5F]/30 p-3.5 rounded-[10px] space-y-2 text-[#8F3B26]">
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>Overstay Detected ({overdueDays} day(s) past check-out)</span>
+                  </div>
+                  <p>
+                    An automatic late check-out penalty of{' '}
+                    <strong className="font-mono">PKR {lateFee.toLocaleString()}</strong> will be added to the invoice upon generation.
+                  </p>
+                  <label className="flex items-center gap-2 pt-1 text-[#22313A] font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={waiveLateFee}
+                      onChange={(e) => setWaiveLateFee(e.target.checked)}
+                      className="rounded border-[#1F4E5F]/30"
+                    />
+                    <span>Waive late check-out penalty on invoice</span>
+                  </label>
+                </div>
+              )}
+
+              <p className="text-[#6F7C82]">
+                Confirming check-out will set Room {selectedStayForCheckOut.room_number} to{' '}
+                <strong className="text-[#1F4E5F]">Cleaning</strong>, create a housekeeping task, and redirect you to billing.
+              </p>
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-[#1F4E5F]/10">
+                <button
+                  type="button"
+                  disabled={checkingOut}
+                  onClick={() => setSelectedStayForCheckOut(null)}
+                  className="px-4 py-2 text-[#6F7C82] hover:text-[#22313A]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={checkingOut}
+                  onClick={confirmCheckOut}
+                  className="btn-primary px-5 py-2 font-semibold"
+                >
+                  {checkingOut ? 'Processing...' : 'Complete Check-Out'}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+
       {/* ID VERIFICATION POPUP MODAL */}
       <Modal
         isOpen={Boolean(selectedResForCheckIn)}
@@ -312,24 +417,24 @@ export default function StaysPage() {
       >
         {selectedResForCheckIn && (
           <form onSubmit={handleSaveIdAndCheckIn} className="space-y-4 text-xs">
-            <div className="bg-amber-500/10 border border-amber-500/30 p-3 rounded-xl text-amber-300 text-xs">
+            <div className="bg-[#E9B949]/22 p-3.5 rounded-[10px] text-[#73530B] text-xs">
               <strong className="block mb-1 font-semibold">Enforced Security Check:</strong>
-              Per hotel policy and database constraints, guest identification document must be recorded before check-in.
+              Per hotel policy, guest identification document must be recorded before check-in.
             </div>
 
             <div>
-              <span className="text-slate-400 block mb-1">Guest</span>
-              <div className="p-2 bg-slate-950 rounded-lg text-white font-medium">
+              <span className="text-[#6F7C82] block mb-1">Guest</span>
+              <div className="p-3 surface-subtle text-[#1F4E5F] font-medium">
                 {selectedResForCheckIn.guest_name} ({selectedResForCheckIn.guest_phone})
               </div>
             </div>
 
             <div>
-              <label className="text-slate-400 block mb-1 font-medium">ID Document Type *</label>
+              <label className="text-[#6F7C82] block mb-1 font-medium">ID Document Type *</label>
               <select
                 value={idType}
                 onChange={(e) => setIdType(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                className="w-full input-coastal px-3 py-2"
               >
                 <option value="CNIC">CNIC (National ID)</option>
                 <option value="Passport">Passport</option>
@@ -339,28 +444,28 @@ export default function StaysPage() {
             </div>
 
             <div>
-              <label className="text-slate-400 block mb-1 font-medium">ID Document Number *</label>
+              <label className="text-[#6F7C82] block mb-1 font-medium">ID Document Number *</label>
               <input
                 type="text"
                 required
                 placeholder="e.g. 35202-1234567-1 or Passport No."
                 value={idNumber}
                 onChange={(e) => setIdNumber(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                className="w-full input-coastal px-3 py-2"
               />
             </div>
 
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
+            <div className="flex justify-end gap-3 pt-3 border-t border-[#1F4E5F]/10">
               <button
                 type="button"
                 onClick={() => setSelectedResForCheckIn(null)}
-                className="px-4 py-2 text-slate-400 hover:text-white"
+                className="px-4 py-2 text-[#6F7C82] hover:text-[#22313A]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-xl font-semibold transition"
+                className="btn-primary px-5 py-2 font-semibold"
               >
                 Save ID &amp; Complete Check-In
               </button>
