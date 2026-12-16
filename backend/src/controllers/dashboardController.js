@@ -25,6 +25,7 @@ export async function getDashboardSummary(req, res, next) {
     // Query 12.1: Today's arrivals
     const arrivalsSql = `
       SELECT res.reservation_id,
+             res.guest_id,
              CONCAT('RES-', LPAD(res.reservation_id, 4, '0')) AS code,
              CONCAT(g.first_name, ' ', g.last_name) AS guest_name,
              g.phone AS guest_phone,
@@ -47,6 +48,7 @@ export async function getDashboardSummary(req, res, next) {
     // Query 12.2: Today's departures
     const departuresSql = `
       SELECT res.reservation_id,
+             res.guest_id,
              CONCAT('RES-', LPAD(res.reservation_id, 4, '0')) AS code,
              CONCAT(g.first_name, ' ', g.last_name) AS guest_name,
              g.phone AS guest_phone,
@@ -106,6 +108,7 @@ export async function getDashboardSummary(req, res, next) {
     // Operational Alert 3: Cancelled & No-Show reservations
     const cancelledNoShowSql = `
       SELECT res.reservation_id,
+             res.guest_id,
              CONCAT('RES-', LPAD(res.reservation_id, 4, '0')) AS code,
              CONCAT(g.first_name, ' ', g.last_name) AS guest_name,
              g.phone AS guest_phone,
@@ -120,7 +123,7 @@ export async function getDashboardSummary(req, res, next) {
       LEFT JOIN reservation_rooms rr ON rr.reservation_id = res.reservation_id
       LEFT JOIN rooms rm ON rm.room_id = rr.room_id
       WHERE res.status IN ('cancelled', 'no_show')
-      GROUP BY res.reservation_id, g.first_name, g.last_name, g.phone, res.status, res.source, res.check_in_date, res.check_out_date, res.cancel_reason
+      GROUP BY res.reservation_id, res.guest_id, g.first_name, g.last_name, g.phone, res.status, res.source, res.check_in_date, res.check_out_date, res.cancel_reason
       ORDER BY res.reservation_id DESC
       LIMIT 10
     `;

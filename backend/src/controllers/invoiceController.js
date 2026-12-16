@@ -397,7 +397,7 @@ export async function applyDiscount(req, res, next) {
     const discount = Number(discount_amount);
 
     // Query 8.5: Manager/Admin only discount application
-    const [invRows] = await query('SELECT subtotal, tax_amount, reservation_id, status FROM invoices WHERE invoice_id = ?', [invoiceId]);
+    const invRows = await query('SELECT subtotal, tax_amount, reservation_id, status FROM invoices WHERE invoice_id = ?', [invoiceId]);
     if (!invRows || invRows.length === 0) {
       return res.status(404).json({ success: false, error: 'Invoice not found' });
     }
@@ -407,7 +407,7 @@ export async function applyDiscount(req, res, next) {
       return res.status(400).json({ success: false, error: 'Cannot adjust discount on a paid invoice' });
     }
 
-    if (discount > inv.subtotal + inv.tax_amount) {
+    if (discount > Number(inv.subtotal) + Number(inv.tax_amount)) {
       return res.status(400).json({ success: false, error: 'Discount cannot exceed subtotal + tax' });
     }
 
