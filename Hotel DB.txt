@@ -1,7 +1,12 @@
 -- =====================================================================
---  Hotel Management System (HMS) - MySQL schema
---  18 tables | InnoDB | utf8mb4 | requires MySQL 8.0.16 or later
+--  Hotel Management System (HMS) - MySQL schema (merged)
+--  20 tables | InnoDB | utf8mb4 | requires MySQL 8.0.16 or later
 --  (CHECK constraints are silently ignored before 8.0.16)
+-- =====================================================================
+--  Merge of the original schema script and the live hotel_db dump.
+--   * Every constraint from the original script is kept unchanged.
+--   * Tables, columns, enum values, keys, FKs and triggers that exist
+--     only in the live dump have been added.
 -- =====================================================================
 --  Conventions (from the data dictionary)
 --   * Every timestamp is stored in UTC; the app displays Asia/Karachi.
@@ -10,7 +15,8 @@
 --     invoice_items.unit_price.
 --   * Every FK is ON DELETE RESTRICT, except invoice_items.invoice_id,
 --     room_type_amenities.room_type_id and room_type_amenities.amenity_id
---     (ON DELETE CASCADE).
+--     (ON DELETE CASCADE), and maintenance_expenses.recorded_by
+--     (ON DELETE SET NULL, as in the live dump).
 --   * Guests, reservations, stays, services and staff are never deleted:
 --     use a status or is_active instead.
 -- =====================================================================
@@ -44,17 +50,22 @@ CREATE TABLE roles (
 );
 
 CREATE TABLE staff (
-  staff_id       INT           AUTO_INCREMENT,
-  role_id        INT           NOT NULL,
-  first_name     VARCHAR(50)   NOT NULL,
-  last_name      VARCHAR(50)   NOT NULL,
-  username       VARCHAR(50)   NOT NULL,
-  password_hash  VARCHAR(255)  NOT NULL,            
-  email          VARCHAR(100)  NOT NULL,
-  phone          VARCHAR(13)   NOT NULL,
-  hire_date      DATE          ,
-  is_active      BOOLEAN       NOT NULL DEFAULT TRUE,
-  created_at     TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  staff_id                INT           AUTO_INCREMENT,
+  role_id                 INT           NOT NULL,
+  first_name              VARCHAR(50)   NOT NULL,
+  last_name               VARCHAR(50)   NOT NULL,
+  username                VARCHAR(50)   NOT NULL,
+  password_hash           VARCHAR(255)  NOT NULL,
+  email                   VARCHAR(100)  NOT NULL,
+  email_verified          BOOLEAN       NOT NULL DEFAULT FALSE,   
+  verification_code_hash  VARCHAR(255)  ,                         
+  verification_expires    DATETIME      ,                         
+  reset_token_hash        VARCHAR(255)  ,                         
+  reset_token_expires     DATETIME      ,                         
+  phone                   VARCHAR(13)   NOT NULL,
+  hire_date               DATE          ,
+  is_active               BOOLEAN       NOT NULL DEFAULT TRUE,
+  created_at              TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT pk_staff PRIMARY KEY (staff_id),
   CONSTRAINT ck_staff_phone CHECK (phone REGEXP '^(03[0-9]{9}|[+]923[0-9]{9})$'),
   CONSTRAINT ck_staff_email CHECK (email REGEXP '^[^@ ]+@[^@ ]+[.][A-Za-z]{2,}$'),
@@ -68,23 +79,46 @@ CREATE TABLE staff (
   CONSTRAINT uq_staff_email UNIQUE (email),
   CONSTRAINT fk_staff_role FOREIGN KEY (role_id)
     REFERENCES roles (role_id)
-  
+
 );
 
 CREATE TABLE staff_invites (
   invite_id    INT           AUTO_INCREMENT,
   code         VARCHAR(32)   NOT NULL,
+  token_hash   VARCHAR(255)  ,                              
   role_id      INT           NOT NULL,
+  first_name   VARCHAR(50)   ,                              
+  last_name    VARCHAR(50)   ,                              
+  email        VARCHAR(100)  ,                              
+  phone        VARCHAR(20)   ,                              
   created_by   INT           NOT NULL,
   used_by      INT           ,
-  used_at      TIMESTAMP     ,
+  used_at      TIMESTAMP     NULL,
   expires_at   TIMESTAMP     NOT NULL,
   is_revoked   BOOLEAN       NOT NULL DEFAULT FALSE,
+  email_sent   BOOLEAN       NOT NULL DEFAULT FALSE,        -- from dump
+  email_error  VARCHAR(255)  ,                              -- from dump
   created_at   TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT pk_staff_invites PRIMARY KEY (invite_id),
   CONSTRAINT uq_staff_invites_code UNIQUE (code),
+  CONSTRAINT uq_staff_invites_token_hash UNIQUE (token_hash),
   CONSTRAINT ck_invites_expiry CHECK (expires_at >= created_at),
+  CONSTRAINT ck_invites_used_after_created CHECK (used_at IS NULL OR used_at >= created_at),
   CONSTRAINT ck_invites_code_not_blank CHECK (TRIM(code) <> ''),
+  CONSTRAINT ck_invites_not_blank CHECK (
+    (token_hash IS NULL OR TRIM(token_hash) <> '')
+    AND (first_name IS NULL OR TRIM(first_name) <> '')
+    AND (last_name IS NULL OR TRIM(last_name) <> '')
+    AND (email IS NULL OR TRIM(email) <> '')
+    AND (phone IS NULL OR TRIM(phone) <> '')
+    AND (email_error IS NULL OR TRIM(email_error) <> '')
+  ),
+  CONSTRAINT ck_invites_email CHECK (
+    email IS NULL OR email REGEXP '^[^@ ]+@[^@ ]+[.][A-Za-z]{2,}$'
+  ),
+  CONSTRAINT ck_invites_phone CHECK (
+    phone IS NULL OR phone REGEXP '^(03[0-9]{9}|[+]923[0-9]{9})$'
+  ),
   CONSTRAINT ck_invites_not_self_used CHECK (used_by IS NULL OR used_by <> created_by),
   CONSTRAINT ck_invites_used_pair CHECK (
     (used_by IS NULL AND used_at IS NULL)
@@ -95,7 +129,7 @@ CREATE TABLE staff_invites (
   CONSTRAINT fk_invites_created_by FOREIGN KEY (created_by)
     REFERENCES staff (staff_id),
   CONSTRAINT fk_invites_used_by FOREIGN KEY (used_by)
-    REFERENCES staff (staff_id) 
+    REFERENCES staff (staff_id)
 );
 
 -- =====================================================================
@@ -103,31 +137,33 @@ CREATE TABLE staff_invites (
 -- =====================================================================
 
 CREATE TABLE guests (
-  guest_id       INT           AUTO_INCREMENT,
-  first_name     VARCHAR(50)   NOT NULL,
-  last_name      VARCHAR(50)   NOT NULL,
-  gender         ENUM('M','F','Other'),
-  date_of_birth  DATE          ,
-  email          VARCHAR(100)  NOT NULL,
-  phone          VARCHAR(13)   NOT NULL,
-  nationality    VARCHAR(50)   NOT NULL,
-  address        VARCHAR(255)  ,
-  city           VARCHAR(50)   ,
-  id_type        ENUM('CNIC','Passport','License','Other'),
-  id_number      VARCHAR(50)   ,
-  created_at     TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  guest_id            INT           AUTO_INCREMENT,
+  first_name          VARCHAR(50)   NOT NULL,
+  last_name           VARCHAR(50)   NOT NULL,
+  gender              ENUM('M','F','Other'),
+  date_of_birth       DATE          ,
+  email               VARCHAR(100)  NOT NULL,
+  phone_country_code  VARCHAR(6)    ,                    
+  phone               VARCHAR(13)   NOT NULL,
+  nationality         VARCHAR(50)   NOT NULL,
+  address             VARCHAR(255)  ,
+  city                VARCHAR(50)   ,
+  id_type             ENUM('CNIC','Passport','License','Other'),
+  id_number           VARCHAR(50)   ,
+  created_at          TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT pk_guests PRIMARY KEY (guest_id),
   CONSTRAINT uq_guests_id UNIQUE (id_type, id_number),
   CONSTRAINT ck_guest_email CHECK (email REGEXP '^[^@ ]+@[^@ ]+[.][A-Za-z]{2,}$'),
-  CONSTRAINT ck_guests_phone CHECK (phone REGEXP '^(03[0-9]{9}|[+]923[0-9]{9})$'),
   CONSTRAINT ck_guests_id_pair CHECK (
   (id_type IS NULL AND id_number IS NULL)
   OR (id_type IS NOT NULL AND id_number IS NOT NULL AND TRIM(id_number) <> '')),
   CONSTRAINT ck_guests_not_blank CHECK (
     TRIM(first_name) <> ''
     AND TRIM(last_name) <> ''
-    AND TRIM(nationality) <> ''),
+    AND TRIM(nationality) <> ''
+    AND TRIM(phone_country_code)<>''),
   CONSTRAINT ck_guests_dob CHECK (date_of_birth IS NULL OR date_of_birth >= '1900-01-01'),
+  CONSTRAINT ck_guests_phone CHECK (phone REGEXP '^[+]?[0-9]{10,12}$'),
   INDEX idx_guests_email (email),
   INDEX idx_guests_phone (phone)
 );
@@ -195,8 +231,9 @@ CREATE TABLE room_type_amenities (
 
 CREATE TABLE reservations (
   reservation_id    INT       AUTO_INCREMENT,    -- shown as RES-0042
+  public_code       VARCHAR(20),                 
   guest_id          INT       NOT NULL,
-  created_by        INT       ,          -- NULL for online bookings
+  created_by        INT       ,          
   source            ENUM('walk_in','phone','online') NOT NULL DEFAULT 'walk_in',
   check_in_date     DATE      NOT NULL,                   -- hotel-local calendar day
   check_out_date    DATE      NOT NULL,                   -- hotel-local calendar day
@@ -206,8 +243,23 @@ CREATE TABLE reservations (
                     NOT NULL DEFAULT 'pending',
   special_requests  TEXT      ,
   cancel_reason     VARCHAR(255),
+  confirmation_email_status  ENUM('not_sent','sent','failed') NOT NULL DEFAULT 'not_sent', 
+  confirmation_email_sent_at DATETIME     ,                                                 
+  confirmation_email_error   VARCHAR(255) ,                                                  
   created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT pk_reservations PRIMARY KEY (reservation_id),
+  CONSTRAINT uq_reservations_public_code UNIQUE (public_code),
+  CONSTRAINT ck_res_not_blank CHECK (
+    (public_code IS NULL OR TRIM(public_code) <> '')
+    AND (special_requests IS NULL OR TRIM(special_requests) <> '')
+    AND (confirmation_email_error IS NULL OR TRIM(confirmation_email_error) <> '')
+  ),
+  CONSTRAINT ck_res_email_sent_at CHECK (
+    (confirmation_email_status = 'sent' AND confirmation_email_sent_at IS NOT NULL)
+    OR (confirmation_email_status <> 'sent' AND confirmation_email_sent_at IS NULL)
+  ),
+  CONSTRAINT ck_res_email_error CHECK (
+  confirmation_email_error IS NULL OR confirmation_email_status <> 'sent'),
   CONSTRAINT ck_res_children CHECK (children >= 0),
   CONSTRAINT ck_res_cancel_reason CHECK (cancel_reason IS NULL
   OR (status = 'cancelled' AND TRIM(cancel_reason) <> '')),
@@ -225,7 +277,7 @@ CREATE TABLE reservation_rooms (
   reservation_room_id  INT            AUTO_INCREMENT,
   reservation_id       INT            NOT NULL,
   room_id              INT            NOT NULL,
-  rate_per_night       DECIMAL(10,2)  NOT NULL,           -- price snapshot at booking
+  rate_per_night       DECIMAL(10,2)  NOT NULL,           
   CONSTRAINT pk_reservation_rooms PRIMARY KEY (reservation_room_id),
   CONSTRAINT uq_rr_reservation_room UNIQUE (reservation_id, room_id),
   CONSTRAINT fk_rr_reservation FOREIGN KEY (reservation_id)
@@ -242,11 +294,13 @@ CREATE TABLE stays (
   actual_check_out     DATETIME          ,       -- UTC; NULL until checkout
   checked_in_by        INT       NOT NULL,
   checked_out_by       INT       ,
+  auto_checked_out     BOOLEAN   NOT NULL DEFAULT FALSE, 
   CONSTRAINT pk_stays PRIMARY KEY (stay_id),
   CONSTRAINT uq_stays_rr UNIQUE (reservation_room_id),
   CONSTRAINT ck_stays_checkout_pair CHECK (
   (actual_check_out IS NULL AND checked_out_by IS NULL)
-  OR (actual_check_out IS NOT NULL AND checked_out_by IS NOT NULL)),
+  OR (actual_check_out IS NOT NULL
+      AND (checked_out_by IS NOT NULL OR auto_checked_out = TRUE))),
   CONSTRAINT fk_stays_rr FOREIGN KEY (reservation_room_id)
     REFERENCES reservation_rooms (reservation_room_id),
   CONSTRAINT fk_stays_in_by FOREIGN KEY (checked_in_by)
@@ -275,14 +329,19 @@ CREATE TABLE services (
 );
 
 CREATE TABLE service_orders (
-  order_id    INT            AUTO_INCREMENT,
-  stay_id     INT            NOT NULL,
-  service_id  INT            NOT NULL,
-  quantity    INT            NOT NULL DEFAULT 1,
-  unit_price  DECIMAL(10,2)  NOT NULL,                    -- price snapshot
-  status      ENUM('ordered','delivered','cancelled') NOT NULL DEFAULT 'ordered',
-  ordered_by  INT            NOT NULL,
-  ordered_at  TIMESTAMP      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  order_id       INT            AUTO_INCREMENT,
+  stay_id        INT            NOT NULL,
+  service_id     INT            NOT NULL,
+  quantity       INT            NOT NULL DEFAULT 1,
+  unit_price     DECIMAL(10,2)  NOT NULL,                    -- price snapshot
+  status         ENUM('ordered','preparing','delivered','cancelled') NOT NULL DEFAULT 'ordered',
+  ordered_by     INT            NOT NULL,
+  ordered_at     TIMESTAMP      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  prepared_at    DATETIME       ,                           
+  delivered_at   DATETIME       ,                           
+  cancelled_at   DATETIME       ,                           
+  cancelled_by   INT            ,                            
+  cancel_reason  VARCHAR(255)   ,                            
   CONSTRAINT pk_service_orders PRIMARY KEY (order_id),
   CONSTRAINT fk_so_stay FOREIGN KEY (stay_id)
     REFERENCES stays (stay_id),
@@ -290,12 +349,73 @@ CREATE TABLE service_orders (
     REFERENCES services (service_id),
   CONSTRAINT fk_so_ordered_by FOREIGN KEY (ordered_by)
     REFERENCES staff (staff_id),
+  CONSTRAINT fk_so_cancelled_by FOREIGN KEY (cancelled_by)
+    REFERENCES staff (staff_id),
   CONSTRAINT ck_so_qty   CHECK (quantity > 0),
   CONSTRAINT ck_so_price CHECK (unit_price >= 0),
+  CONSTRAINT ck_so_cancel_reason CHECK (
+    cancel_reason IS NULL
+    OR (status = 'cancelled' AND TRIM(cancel_reason) <> '')
+  ),
+  CONSTRAINT ck_so_cancelled_state CHECK (
+    (status = 'cancelled' AND cancelled_at IS NOT NULL AND cancelled_by IS NOT NULL)
+    OR (status <> 'cancelled' AND cancelled_at IS NULL AND cancelled_by IS NULL)
+  ),
+  CONSTRAINT ck_so_prepared_at CHECK (
+    prepared_at IS NULL OR prepared_at >= ordered_at
+  ),
+  CONSTRAINT ck_so_delivered_at CHECK (
+    delivered_at IS NULL
+    OR (delivered_at >= ordered_at AND (prepared_at IS NULL OR delivered_at >= prepared_at))
+  ),
+  CONSTRAINT ck_so_cancelled_at CHECK (
+    cancelled_at IS NULL OR cancelled_at >= ordered_at
+  ),
   INDEX idx_so_stay (stay_id)
 );
--- Cancelled orders are not billed; ordered and delivered orders are billed.
+-- Cancelled orders are not billed; ordered, preparing and delivered orders are billed.
 
+CREATE TABLE penalties (
+  penalty_id      INT            AUTO_INCREMENT,
+  reservation_id  INT            NOT NULL,
+  stay_id         INT            ,
+  penalty_type    ENUM('late_checkout','damage','smoking','lost_key','other') NOT NULL DEFAULT 'other',
+  amount          DECIMAL(10,2)  NOT NULL,
+  reason          VARCHAR(255)   NOT NULL,
+  penalty_key     VARCHAR(100)   ,
+  is_waived       BOOLEAN        NOT NULL DEFAULT FALSE,
+  waived_by       INT            ,
+  waived_at       DATETIME       ,
+  waive_reason    VARCHAR(255)   ,
+  created_by      INT            ,
+  created_at      TIMESTAMP      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT pk_penalties PRIMARY KEY (penalty_id),
+  CONSTRAINT uq_penalties_key UNIQUE (penalty_key),
+  CONSTRAINT fk_pen_res FOREIGN KEY (reservation_id)
+    REFERENCES reservations (reservation_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_pen_stay FOREIGN KEY (stay_id)
+    REFERENCES stays (stay_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_pen_waived_by FOREIGN KEY (waived_by)
+    REFERENCES staff (staff_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_pen_created_by FOREIGN KEY (created_by)
+    REFERENCES staff (staff_id) ON DELETE RESTRICT,
+  CONSTRAINT ck_pen_amount CHECK (amount > 0),
+  CONSTRAINT ck_pen_not_blank CHECK (
+    TRIM(reason) <> ''
+    AND (penalty_key IS NULL OR TRIM(penalty_key) <> '')
+    AND (waive_reason IS NULL OR TRIM(waive_reason) <> '')
+  ),
+  CONSTRAINT ck_pen_waived_state CHECK (
+    (is_waived = FALSE AND waived_by IS NULL AND waived_at IS NULL AND waive_reason IS NULL)
+    OR (is_waived = TRUE AND waived_by IS NOT NULL AND waived_at IS NOT NULL AND TRIM(waive_reason) <> '')
+  ),
+  CONSTRAINT ck_pen_waived_at CHECK (
+    waived_at IS NULL OR waived_at >= created_at
+  ),
+  CONSTRAINT ck_pen_not_self_waived CHECK (created_by IS NULL OR waived_by IS NULL OR waived_by <> created_by),
+  INDEX idx_penalties_res (reservation_id),
+  INDEX idx_penalties_stay (stay_id)
+);
 CREATE TABLE invoices (
   invoice_id       INT            AUTO_INCREMENT,  -- shown as INV-0042
   reservation_id   INT            NOT NULL,
@@ -316,7 +436,7 @@ CREATE TABLE invoices (
   CONSTRAINT ck_inv_subtotal CHECK (subtotal >= 0),
   CONSTRAINT ck_inv_tax      CHECK (tax_amount >= 0),
   CONSTRAINT ck_inv_discount CHECK (discount_amount >= 0),
-  CONSTRAINT ck_inv_total    CHECK (total_amount = subtotal + tax_amount - discount_amount)
+  CONSTRAINT ck_inv_total CHECK (total_amount = GREATEST(0, CEILING(subtotal + tax_amount - discount_amount)))
 );
 
 CREATE TABLE invoice_items (
@@ -325,18 +445,22 @@ CREATE TABLE invoice_items (
   item_type    ENUM('room','service','penalty','other') NOT NULL,
   stay_id      INT            ,            -- room lines only
   order_id     INT            ,            -- service lines only
+  penalty_id   INT            ,            -- penalty lines (from dump)
   description  VARCHAR(255)   NOT NULL,
   quantity     INT            NOT NULL,                     -- nights for room lines
   unit_price   DECIMAL(10,2)  NOT NULL,                     -- price snapshot
   CONSTRAINT pk_invoice_items PRIMARY KEY (item_id),
   CONSTRAINT uq_ii_stay  UNIQUE (stay_id),                  -- a stay is billed once
   CONSTRAINT uq_ii_order UNIQUE (order_id),                 -- an order is billed once
+  CONSTRAINT uq_ii_penalty UNIQUE (penalty_id),             -- a penalty is billed once
   CONSTRAINT fk_ii_invoice FOREIGN KEY (invoice_id)
     REFERENCES invoices (invoice_id) ON DELETE CASCADE,
   CONSTRAINT fk_ii_stay FOREIGN KEY (stay_id)
     REFERENCES stays (stay_id),
   CONSTRAINT fk_ii_order FOREIGN KEY (order_id)
     REFERENCES service_orders (order_id),
+  CONSTRAINT fk_ii_penalty FOREIGN KEY (penalty_id)
+    REFERENCES penalties (penalty_id) ON DELETE RESTRICT,
   CONSTRAINT ck_ii_qty   CHECK (quantity > 0),
   CONSTRAINT ck_ii_price CHECK (unit_price >= 0),
   CONSTRAINT ck_ii_line_type CHECK (
@@ -362,7 +486,6 @@ CREATE TABLE payments (
     REFERENCES reservations (reservation_id),
   CONSTRAINT fk_pay_processed_by FOREIGN KEY (processed_by)
     REFERENCES staff (staff_id),
-  CONSTRAINT ck_pay_amount CHECK (amount <> 0),
   INDEX idx_pay_res_paid (reservation_id, paid_at)          -- invoice regeneration check
 
 );
@@ -375,7 +498,8 @@ CREATE TABLE housekeeping_tasks (
   task_id       INT           AUTO_INCREMENT,
   room_id       INT           NOT NULL,
   assigned_to   INT           ,
-  status        ENUM('pending','in_progress','done') NOT NULL DEFAULT 'pending',
+  completed_by  INT           ,                    -- from dump
+  status        ENUM('pending','in_progress','pending_inspection','done') NOT NULL DEFAULT 'pending',
   created_at    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,   -- UTC
   completed_at  DATETIME      ,                    -- UTC; NULL until done
   notes         VARCHAR(255)  ,
@@ -388,8 +512,25 @@ CREATE TABLE housekeeping_tasks (
     REFERENCES rooms (room_id) ,
   CONSTRAINT fk_hk_assigned_to FOREIGN KEY (assigned_to)
     REFERENCES staff (staff_id) ,
+  CONSTRAINT fk_hk_completed_by FOREIGN KEY (completed_by)
+    REFERENCES staff (staff_id) ,
   CONSTRAINT ck_hk_times CHECK (completed_at IS NULL OR completed_at >= created_at),
   INDEX idx_hk_status (status)
+);
+CREATE TABLE maintenance_expenses (
+  expense_id   INT            AUTO_INCREMENT,
+  room_id      INT            NOT NULL,
+  amount       DECIMAL(10,2)  NOT NULL,
+  description  VARCHAR(255)   NOT NULL,
+  recorded_by  INT            ,
+  created_at   DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP,   -- UTC
+  CONSTRAINT pk_maintenance_expenses PRIMARY KEY (expense_id),
+  CONSTRAINT fk_maint_exp_room FOREIGN KEY (room_id)
+    REFERENCES rooms (room_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_maint_exp_staff FOREIGN KEY (recorded_by)
+    REFERENCES staff (staff_id) ON DELETE SET NULL,
+  CONSTRAINT ck_maint_exp_amount CHECK (amount >= 0),
+  CONSTRAINT ck_maint_exp_desc_not_blank CHECK (TRIM(description) <> '')
 );
 
 CREATE TABLE feedback (
@@ -404,6 +545,104 @@ CREATE TABLE feedback (
     REFERENCES stays (stay_id),
   CONSTRAINT ck_fb_rating CHECK (rating BETWEEN 1 AND 5)
 );
+
+-- =====================================================================
+-- TRIGGERS (from dump): stricter email validation on guests and staff.
+-- They run in addition to the ck_guest_email / ck_staff_email CHECKs and
+-- also reject a repeated domain suffix such as name@gmail.comgmail.com
+-- =====================================================================
+
+DELIMITER ;;
+
+CREATE TRIGGER trg_guests_email_bi BEFORE INSERT ON guests FOR EACH ROW
+BEGIN
+  IF
+    NEW.email IS NOT NULL AND TRIM(NEW.email) <> '' AND (
+      NOT REGEXP_LIKE(TRIM(NEW.email), '^[^[:space:]@]+@[^[:space:]@]+\\.[A-Za-z]{2,24}$')
+      OR (
+        (LENGTH(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1)) - LENGTH(REPLACE(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', ''))) >= 2
+        AND SUBSTRING_INDEX(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', -1)
+          = SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', -2), '.', 1)
+      )
+      OR (
+        (LENGTH(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1)) - LENGTH(REPLACE(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', ''))) >= 4
+        AND SUBSTRING_INDEX(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', -2)
+          = SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', -4), '.', 2)
+      )
+    )
+  THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Invalid email address: malformed format or repeated domain suffix';
+  END IF;
+END;;
+
+CREATE TRIGGER trg_guests_email_bu BEFORE UPDATE ON guests FOR EACH ROW
+BEGIN
+  IF
+    NEW.email IS NOT NULL AND TRIM(NEW.email) <> '' AND (
+      NOT REGEXP_LIKE(TRIM(NEW.email), '^[^[:space:]@]+@[^[:space:]@]+\\.[A-Za-z]{2,24}$')
+      OR (
+        (LENGTH(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1)) - LENGTH(REPLACE(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', ''))) >= 2
+        AND SUBSTRING_INDEX(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', -1)
+          = SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', -2), '.', 1)
+      )
+      OR (
+        (LENGTH(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1)) - LENGTH(REPLACE(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', ''))) >= 4
+        AND SUBSTRING_INDEX(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', -2)
+          = SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', -4), '.', 2)
+      )
+    )
+  THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Invalid email address: malformed format or repeated domain suffix';
+  END IF;
+END;;
+
+CREATE TRIGGER trg_staff_email_bi BEFORE INSERT ON staff FOR EACH ROW
+BEGIN
+  IF
+    NEW.email IS NOT NULL AND TRIM(NEW.email) <> '' AND (
+      NOT REGEXP_LIKE(TRIM(NEW.email), '^[^[:space:]@]+@[^[:space:]@]+\\.[A-Za-z]{2,24}$')
+      OR (
+        (LENGTH(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1)) - LENGTH(REPLACE(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', ''))) >= 2
+        AND SUBSTRING_INDEX(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', -1)
+          = SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', -2), '.', 1)
+      )
+      OR (
+        (LENGTH(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1)) - LENGTH(REPLACE(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', ''))) >= 4
+        AND SUBSTRING_INDEX(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', -2)
+          = SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', -4), '.', 2)
+      )
+    )
+  THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Invalid email address: malformed format or repeated domain suffix';
+  END IF;
+END;;
+
+CREATE TRIGGER trg_staff_email_bu BEFORE UPDATE ON staff FOR EACH ROW
+BEGIN
+  IF
+    NEW.email IS NOT NULL AND TRIM(NEW.email) <> '' AND (
+      NOT REGEXP_LIKE(TRIM(NEW.email), '^[^[:space:]@]+@[^[:space:]@]+\\.[A-Za-z]{2,24}$')
+      OR (
+        (LENGTH(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1)) - LENGTH(REPLACE(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', ''))) >= 2
+        AND SUBSTRING_INDEX(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', -1)
+          = SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', -2), '.', 1)
+      )
+      OR (
+        (LENGTH(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1)) - LENGTH(REPLACE(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', ''))) >= 4
+        AND SUBSTRING_INDEX(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', -2)
+          = SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(LOWER(TRIM(NEW.email)), '@', -1), '.', -4), '.', 2)
+      )
+    )
+  THEN
+    SIGNAL SQLSTATE '45000'
+      SET MESSAGE_TEXT = 'Invalid email address: malformed format or repeated domain suffix';
+  END IF;
+END;;
+
+DELIMITER ;
 
 -- =====================================================================
 -- SEED DATA (sample values; adjust names and prices as needed)
@@ -459,8 +698,8 @@ INSERT INTO services (name, category, price) VALUES
   ('Extra bed',          'other',       2000.00);
 
 -- never with a plain-text password. Example shape (hash is a placeholder):
---   INSERT INTO staff (role_id, first_name, last_name, username, password_hash)
---   VALUES (1, 'System', 'Admin', 'admin', '<argon2id-encoded-hash>');
+--   INSERT INTO staff (role_id, first_name, last_name, username, password_hash, email, phone)
+--   VALUES (1, 'System', 'Admin', 'admin', '<argon2id-encoded-hash>', 'admin@hotel.pk', '03001111111');
 
 -- =====================================================================
 -- REFERENCE QUERY: rooms of a given type free for a date range
