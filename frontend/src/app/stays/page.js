@@ -10,7 +10,9 @@ import {
   CheckCircle2,
   AlertTriangle,
   BedDouble,
-  Utensils
+  Utensils,
+  Star,
+  PlusCircle
 } from 'lucide-react';
 
 export default function StaysPage() {
@@ -30,20 +32,48 @@ export default function StaysPage() {
   const [waiveLateFee, setWaiveLateFee] = useState(false);
   const [checkingOut, setCheckingOut] = useState(false);
 
+  // Guest feedback modal state
+  const [showFeedbackModal, setShowFeedbackModal] = useState(false);
+  const [completedStays, setCompletedStays] = useState([]);
+  const [feedbackStayId, setFeedbackStayId] = useState('');
+  const [feedbackRating, setFeedbackRating] = useState(5);
+  const [feedbackComments, setFeedbackComments] = useState('');
+
   async function loadData() {
     try {
       setLoading(true);
-      const [ihRes, resRes] = await Promise.all([
+      const [ihRes, resRes, coRes] = await Promise.all([
         api.getInHouseStays(),
-        api.getReservations('status=confirmed')
+        api.getReservations('status=confirmed'),
+        api.getReservations('status=checked_out')
       ]);
 
       if (ihRes.success) setInHouse(ihRes.data);
       if (resRes.success) setConfirmedReservations(resRes.data);
+      if (coRes.success) setCompletedStays(coRes.data);
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleSubmitFeedback(e) {
+    e.preventDefault();
+    if (!feedbackStayId) return;
+    try {
+      await api.submitFeedback({
+        stay_id: Number(feedbackStayId),
+        rating: Number(feedbackRating),
+        comments: feedbackComments
+      });
+      showToast({ message: 'Guest feedback recorded! Thank you.', tone: 'success' });
+      setShowFeedbackModal(false);
+      setFeedbackStayId('');
+      setFeedbackRating(5);
+      setFeedbackComments('');
+    } catch (err) {
+      showToast({ message: err.message || 'Failed to submit feedback', tone: 'error' });
     }
   }
 
@@ -106,15 +136,6 @@ export default function StaysPage() {
         stay_id ? [stay_id] : null,
         isOverdue && waiveLateFee
       );
-      const queryParams = new URLSearchParams();
-      if (res.invoice_id) {
-        queryParams.set('invoiceId', String(res.invoice_id));
-      } else {
-        queryParams.set('resId', String(reservation_id));
-        if (isOverdue && waiveLateFee) {
-          queryParams.set('waiveLateFee', '1');
-        }
-      }
       const hkInfo = (res.housekeeping_assignments || [])
         .map((h) =>
           h.assigned_to_name
@@ -122,12 +143,24 @@ export default function StaysPage() {
             : `Room ${h.room_number} added to housekeeping queue`
         )
         .join('; ');
-      await showAlert({
-        title: 'Check-Out Completed',
-        message: `${res.message || 'Check-out completed!'}${hkInfo ? `\nHousekeeping: ${hkInfo}` : ''}\nOpening ${res.invoice_no || 'billing'}...`,
-        tone: 'success',
-      });
-      window.location.href = `/billing?${queryParams.toString()}`;
+
+      setSelectedStayForCheckOut(null);
+
+      if (res.invoice_id) {
+        await showAlert({
+          title: 'Check-Out Completed',
+          message: `${res.message || 'Check-out completed!'}${hkInfo ? `\nHousekeeping: ${hkInfo}` : ''}\nOpening ${res.invoice_no || 'billing'}...`,
+          tone: 'success',
+        });
+        window.location.href = `/billing?invoiceId=${encodeURIComponent(String(res.invoice_id))}`;
+      } else {
+        await showAlert({
+          title: 'Room Checked Out',
+          message: `${res.message || 'Room checked out.'}${hkInfo ? `\nHousekeeping: ${hkInfo}` : ''}\nInvoice will be generated once the final room on this reservation checks out.`,
+          tone: 'success',
+        });
+        loadData();
+      }
     } catch (err) {
       showToast({ message: err.message || 'Check-out failed', tone: 'error' });
     } finally {
@@ -148,25 +181,35 @@ export default function StaysPage() {
             Enforce ID validation, room readiness checks, active stays, and post-checkout housekeeping handoff.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={async () => {
-            try {
-              const res = await api.processOverdueStays();
-              const d = res.data || {};
-              showToast({
-                message: `Overdue check completed: ${d.finedCount || 0} fine(s) recorded, ${d.autoCheckedOutCount || 0} stay(s) auto-checked out.`,
-                tone: 'success',
-              });
-              loadData();
-            } catch (err) {
-              showToast({ message: err.message || 'Overdue check failed', tone: 'error' });
-            }
-          }}
-          className="btn-secondary text-xs font-semibold px-4 py-2"
-        >
-          Process Overdue Checkouts
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setShowFeedbackModal(true)}
+            className="btn-primary flex items-center gap-2 text-xs font-semibold px-4 py-2"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>Record Guest Feedback</span>
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const res = await api.processOverdueStays();
+                const d = res.data || {};
+                showToast({
+                  message: `Overdue check completed: ${d.finedCount || 0} fine(s) recorded, ${d.autoCheckedOutCount || 0} stay(s) auto-checked out.`,
+                  tone: 'success',
+                });
+                loadData();
+              } catch (err) {
+                showToast({ message: err.message || 'Overdue check failed', tone: 'error' });
+              }
+            }}
+            className="btn-secondary text-xs font-semibold px-4 py-2"
+          >
+            Process Overdue Checkouts
+          </button>
+        </div>
       </div>
 
       {/* Tabs */}
@@ -532,6 +575,82 @@ export default function StaysPage() {
             </div>
           </form>
         )}
+      </Modal>
+
+      {/* Record Guest Feedback Modal */}
+      <Modal
+        isOpen={showFeedbackModal}
+        onClose={() => setShowFeedbackModal(false)}
+        title="Record Guest Feedback"
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleSubmitFeedback} className="space-y-4 text-xs">
+          <div>
+            <label className="text-[#5C574F] block mb-1 font-medium">Select Finished Stay *</label>
+            <select
+              required
+              value={feedbackStayId}
+              onChange={(e) => setFeedbackStayId(e.target.value)}
+              className="w-full input-coastal px-3 py-2"
+            >
+              <option value="">-- Choose Completed Stay --</option>
+              {completedStays.map((r) => (
+                <option key={r.reservation_id} value={r.reservation_id}>
+                  {r.code} - {r.guest_name} (Room {r.room_numbers})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="text-[#5C574F] block mb-1 font-medium">Rating (1 to 5 Stars)</label>
+            <div className="flex items-center gap-2.5">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  onClick={() => setFeedbackRating(star)}
+                  className={`p-2 rounded-[10px] flex items-center gap-1 transition ${
+                    feedbackRating >= star
+                      ? 'bg-[#9A6B2F]/30 text-[#9A6B2F] font-bold'
+                      : 'bg-[#EEECE6] text-[#5C574F]'
+                  }`}
+                >
+                  <Star className={`w-4 h-4 ${feedbackRating >= star ? 'fill-[#9A6B2F] text-[#9A6B2F]' : ''}`} />
+                  <span>{star}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[#5C574F] block mb-1 font-medium">Guest Comments *</label>
+            <textarea
+              rows="3"
+              required
+              value={feedbackComments}
+              onChange={(e) => setFeedbackComments(e.target.value)}
+              placeholder="e.g. Excellent service, clean room, breakfast was delicious!"
+              className="w-full input-coastal p-3"
+            />
+          </div>
+
+          <div className="flex justify-end gap-3 pt-3 border-t border-[#14213D]/10">
+            <button
+              type="button"
+              onClick={() => setShowFeedbackModal(false)}
+              className="px-4 py-2 text-[#5C574F] hover:text-[#202322]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn-primary font-semibold px-5 py-2"
+            >
+              Submit Feedback
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

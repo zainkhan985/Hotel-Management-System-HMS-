@@ -518,7 +518,7 @@ export default function Dashboard() {
                     </div>
                   </div>
                   <Link
-                    href={`/billing?resId=${inv.reservation_id}`}
+                    href={`/billing?invoiceId=${inv.invoice_id}`}
                     className="btn-primary text-[11px] font-semibold px-3.5 py-1.5 flex-shrink-0"
                   >
                     Settle
@@ -557,7 +557,7 @@ export default function Dashboard() {
                     </div>
                   </div>
                   <Link
-                    href="/reservations"
+                    href={res.guest_id ? `/guests?guestId=${res.guest_id}` : '/guests'}
                     className="btn-secondary text-[11px] font-semibold px-3 py-1.5 flex-shrink-0 inline-flex items-center gap-1"
                   >
                     <Ban className="w-3 h-3 text-[#8C3B2B]" />

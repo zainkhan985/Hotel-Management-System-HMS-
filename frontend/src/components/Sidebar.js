@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 
 const navItems = [
-  { name: 'Dashboard', href: '/', icon: LayoutDashboard, roles: ['admin', 'manager', 'receptionist', 'accountant'] },
+  { name: 'Dashboard', href: '/', icon: LayoutDashboard, roles: ['admin', 'manager', 'receptionist'] },
   { name: 'Reservations', href: '/reservations', icon: CalendarCheck, roles: ['admin', 'manager', 'receptionist'] },
   { name: 'Rooms & Floors', href: '/rooms', icon: BedDouble, roles: ['admin', 'manager', 'receptionist', 'housekeeping', 'housekeeper'] },
   { name: 'Check-In / Out', href: '/stays', icon: KeyRound, roles: ['admin', 'manager', 'receptionist'] },

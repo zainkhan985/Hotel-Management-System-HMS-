@@ -67,6 +67,15 @@ export default function GuestsPage() {
     loadGuests();
   }, [idFilter]);
 
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const guestIdParam = new URLSearchParams(window.location.search).get('guestId');
+      if (guestIdParam) {
+        openGuestDetail(Number(guestIdParam));
+      }
+    }
+  }, []);
+
   async function openGuestDetail(id) {
     try {
       const res = await api.getGuest(id);
@@ -387,8 +396,12 @@ export default function GuestsPage() {
               <PhoneWithCountryCode
                 countryCode={selectedGuest.phone_country_code || ''}
                 phone={selectedGuest.phone || ''}
-                onChangeCountryCode={(val) => setSelectedGuest({ ...selectedGuest, phone_country_code: val })}
-                onChangePhone={(val) => setSelectedGuest({ ...selectedGuest, phone: val })}
+                onChangeCountryCode={(val) =>
+                  setSelectedGuest((prev) => ({ ...prev, phone_country_code: val }))
+                }
+                onChangePhone={(val) =>
+                  setSelectedGuest((prev) => ({ ...prev, phone: val }))
+                }
                 required
               />
 
@@ -535,8 +548,12 @@ export default function GuestsPage() {
           <PhoneWithCountryCode
             countryCode={formData.phone_country_code}
             phone={formData.phone}
-            onChangeCountryCode={(val) => setFormData({ ...formData, phone_country_code: val })}
-            onChangePhone={(val) => setFormData({ ...formData, phone: val })}
+            onChangeCountryCode={(val) =>
+              setFormData((prev) => ({ ...prev, phone_country_code: val }))
+            }
+            onChangePhone={(val) =>
+              setFormData((prev) => ({ ...prev, phone: val }))
+            }
             required
           />
 

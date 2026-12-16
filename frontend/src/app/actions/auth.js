@@ -186,9 +186,12 @@ export async function signUp(prevState, formData) {
     });
 
     const normalizedRole = String(invite.role_name).trim().toLowerCase();
-    redirectTarget = normalizedRole === 'housekeeping' || normalizedRole === 'housekeeper'
-      ? '/housekeeping'
-      : '/';
+    redirectTarget =
+      normalizedRole === 'housekeeping' || normalizedRole === 'housekeeper'
+        ? '/housekeeping'
+        : normalizedRole === 'accountant'
+        ? '/billing'
+        : '/';
   } catch (err) {
     if (conn) {
       try {
@@ -257,6 +260,8 @@ export async function signIn(prevState, formData) {
     const roleLower = String(user.role_name || '').trim().toLowerCase();
     if (roleLower === 'housekeeping' || roleLower === 'housekeeper') {
       redirectTarget = '/housekeeping';
+    } else if (roleLower === 'accountant') {
+      redirectTarget = '/billing';
     }
 
     const fullName = `${user.first_name} ${user.last_name}`.trim();

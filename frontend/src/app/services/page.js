@@ -48,7 +48,14 @@ export default function ServicesPage() {
       if (ihRes.success) {
         setInHouseStays(ihRes.data);
         if (ihRes.data.length > 0 && !selectedStayId) {
-          setSelectedStayId(ihRes.data[0].stay_id);
+          const urlStayId =
+            typeof window !== 'undefined'
+              ? new URLSearchParams(window.location.search).get('stayId')
+              : null;
+          const matched = urlStayId
+            ? ihRes.data.find((s) => String(s.stay_id) === String(urlStayId))
+            : null;
+          setSelectedStayId(matched ? matched.stay_id : ihRes.data[0].stay_id);
         }
       }
     } catch (err) {

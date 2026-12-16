@@ -13,7 +13,7 @@ const PUBLIC_AUTH_ROUTES = new Set([
 const ROLE_ROUTE_ALLOWLIST: Record<string, string[]> = {
   housekeeping: ['/housekeeping', '/rooms'],
   housekeeper: ['/housekeeping', '/rooms'],
-  accountant: ['/', '/billing', '/analytics'],
+  accountant: ['/billing', '/analytics'],
   receptionist: ['/', '/reservations', '/rooms', '/stays', '/guests', '/services', '/billing', '/housekeeping'],
   manager: ['/', '/reservations', '/rooms', '/stays', '/guests', '/services', '/billing', '/housekeeping', '/analytics'],
   admin: ['/', '/reservations', '/rooms', '/stays', '/guests', '/services', '/billing', '/housekeeping', '/analytics', '/staff', '/system'],
@@ -28,6 +28,7 @@ function isPathAllowed(pathname: string, allowedPrefixes: string[]): boolean {
 
 function getDefaultRouteForRole(role: string): string {
   if (role === 'housekeeping' || role === 'housekeeper') return '/housekeeping';
+  if (role === 'accountant') return '/billing';
   return '/';
 }
 
