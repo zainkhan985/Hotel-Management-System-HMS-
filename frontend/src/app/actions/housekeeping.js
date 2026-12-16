@@ -15,6 +15,106 @@ function isHousekeeperRole(role) {
   return role === 'housekeeping' || role === 'housekeeper';
 }
 
+async function pickBestHousekeeperTx(conn) {
+  const [housekeepers] = await conn.query(`
+    SELECT s.staff_id, s.first_name, s.last_name
+    FROM staff s
+    JOIN roles r ON r.role_id = s.role_id
+    WHERE s.is_active = 1
+      AND LOWER(r.role_name) IN ('housekeeping', 'housekeeper')
+    ORDER BY s.staff_id ASC
+    FOR UPDATE
+  `);
+
+  if (housekeepers.length === 0) return null;
+
+  const ids = housekeepers.map((h) => h.staff_id);
+  const placeholders = ids.map(() => '?').join(',');
+  const [loadRows] = await conn.query(
+    `SELECT assigned_to,
+            SUM(CASE WHEN status IN ('pending', 'in_progress') THEN 1 ELSE 0 END) AS active_count,
+            COALESCE(MAX(task_id), 0) AS last_task_id
+     FROM housekeeping_tasks
+     WHERE assigned_to IN (${placeholders})
+     GROUP BY assigned_to
+     FOR UPDATE`,
+    ids
+  );
+
+  const loadMap = new Map(
+    loadRows.map((r) => [
+      Number(r.assigned_to),
+      {
+        activeCount: Number(r.active_count || 0),
+        lastTaskId: Number(r.last_task_id || 0),
+      },
+    ])
+  );
+
+  const ranked = [...housekeepers].sort((a, b) => {
+    const la = loadMap.get(Number(a.staff_id)) || { activeCount: 0, lastTaskId: 0 };
+    const lb = loadMap.get(Number(b.staff_id)) || { activeCount: 0, lastTaskId: 0 };
+    if (la.activeCount !== lb.activeCount) return la.activeCount - lb.activeCount;
+    if (la.lastTaskId !== lb.lastTaskId) return la.lastTaskId - lb.lastTaskId;
+    return Number(a.staff_id) - Number(b.staff_id);
+  });
+
+  return ranked[0];
+}
+
+export async function assignFreeHousekeeperTx(conn, roomId, notes = 'Post-checkout cleaning') {
+  const [existingOpen] = await conn.query(
+    `SELECT task_id, assigned_to, status
+     FROM housekeeping_tasks
+     WHERE room_id = ? AND status IN ('pending', 'in_progress')
+     LIMIT 1
+     FOR UPDATE`,
+    [roomId]
+  );
+
+  if (existingOpen.length > 0) {
+    return {
+      task_id: existingOpen[0].task_id,
+      assigned_to: existingOpen[0].assigned_to,
+      already_open: true
+    };
+  }
+
+  const chosen = await pickBestHousekeeperTx(conn);
+  const assignedTo = chosen ? chosen.staff_id : null;
+  const [ins] = await conn.query(
+    `INSERT INTO housekeeping_tasks (room_id, assigned_to, status, notes)
+     VALUES (?, ?, 'pending', ?)`,
+    [roomId, assignedTo, notes]
+  );
+
+  return {
+    task_id: ins.insertId,
+    assigned_to: assignedTo,
+    already_open: false
+  };
+}
+
+async function drainWaitingQueueTx(conn) {
+  const [waiting] = await conn.query(
+    `SELECT task_id, room_id
+     FROM housekeeping_tasks
+     WHERE assigned_to IS NULL AND status = 'pending'
+     ORDER BY created_at ASC, task_id ASC
+     FOR UPDATE`
+  );
+  if (waiting.length === 0) return;
+
+  for (const task of waiting) {
+    const chosen = await pickBestHousekeeperTx(conn);
+    if (!chosen) break;
+    await conn.query(
+      'UPDATE housekeeping_tasks SET assigned_to = ? WHERE task_id = ? AND assigned_to IS NULL',
+      [chosen.staff_id, task.task_id]
+    );
+  }
+}
+
 export async function getHousekeepingBoardData() {
   const session = await getSession();
   if (!session?.staff_id) {
@@ -28,6 +128,32 @@ export async function getHousekeepingBoardData() {
   const housekeeperOnly = isHousekeeperRole(role);
 
   try {
+    // Auto-heal any orphaned 'cleaning' rooms (e.g. Room 302) before loading board
+    const orphaned = await query(`
+      SELECT rm.room_id, rm.notes
+      FROM rooms rm
+      WHERE rm.status = 'cleaning'
+        AND (rm.floor IS NULL OR rm.floor <> 5)
+        AND NOT EXISTS (
+          SELECT 1 FROM housekeeping_tasks ht
+          WHERE ht.room_id = rm.room_id AND ht.status <> 'done'
+        )
+    `);
+    if (orphaned.length > 0) {
+      const conn = await getConnection();
+      try {
+        await conn.beginTransaction();
+        for (const r of orphaned) {
+          await assignFreeHousekeeperTx(conn, r.room_id, r.notes || 'Cleaning required');
+        }
+        await conn.commit();
+      } catch {
+        await conn.rollback();
+      } finally {
+        conn.release();
+      }
+    }
+
     const taskSql = `
       SELECT t.task_id, rm.room_id, rm.room_number, rm.floor, rm.status AS room_status,
              t.status, t.created_at, t.completed_at, t.notes,
@@ -39,7 +165,8 @@ export async function getHousekeepingBoardData() {
       JOIN rooms rm ON rm.room_id = t.room_id
       LEFT JOIN staff st ON st.staff_id = t.assigned_to
       LEFT JOIN staff cb ON cb.staff_id = t.completed_by
-      ${housekeeperOnly ? `WHERE (t.assigned_to = ? OR (t.status = 'pending' AND t.assigned_to IS NULL) OR t.completed_by = ?)` : ''}
+      WHERE (rm.floor IS NULL OR rm.floor <> 5)
+      ${housekeeperOnly ? `AND (t.assigned_to = ? OR (t.status = 'pending' AND t.assigned_to IS NULL) OR t.completed_by = ?)` : ''}
       ORDER BY FIELD(t.status, 'pending', 'in_progress', 'pending_inspection', 'done'), t.created_at DESC
     `;
 
@@ -51,6 +178,7 @@ export async function getHousekeepingBoardData() {
             SELECT rm.room_id, rm.room_number, rm.floor, rm.status, rt.name AS room_type
             FROM rooms rm
             JOIN room_types rt ON rt.room_type_id = rm.room_type_id
+            WHERE (rm.floor IS NULL OR rm.floor <> 5)
             ORDER BY rm.floor, rm.room_number
           `),
       housekeeperOnly
@@ -97,18 +225,44 @@ export async function scheduleCleaning({ roomId, assignedTo = null, notes = '' }
     }
   }
 
+  const conn = await getConnection();
   try {
-    await query(
-      `INSERT INTO housekeeping_tasks (room_id, assigned_to, status, notes)
-       VALUES (?, ?, 'pending', ?)`,
-      [parsedRoomId, assigneeId, String(notes || '').trim() || 'Scheduled cleaning']
+    await conn.beginTransaction();
+
+    // Prevent duplicate active cleaning tasks for the same room
+    const [existingOpen] = await conn.query(
+      `SELECT task_id FROM housekeeping_tasks
+       WHERE room_id = ? AND status IN ('pending', 'in_progress')
+       LIMIT 1
+       FOR UPDATE`,
+      [parsedRoomId]
     );
+    if (existingOpen.length > 0) {
+      await conn.rollback();
+      return { success: false, error: 'This room already has an active cleaning task in progress or pending.' };
+    }
+
+    const cleanNotes = String(notes || '').trim() || 'Scheduled cleaning';
+    if (assigneeId) {
+      await conn.query(
+        `INSERT INTO housekeeping_tasks (room_id, assigned_to, status, notes)
+         VALUES (?, ?, 'pending', ?)`,
+        [parsedRoomId, assigneeId, cleanNotes]
+      );
+    } else {
+      await assignFreeHousekeeperTx(conn, parsedRoomId, cleanNotes);
+    }
+
+    await conn.commit();
     revalidatePath('/housekeeping');
     revalidatePath('/');
     return { success: true };
   } catch (err) {
+    await conn.rollback();
     console.error('scheduleCleaning error:', err);
     return { success: false, error: 'Failed to schedule cleaning task.' };
+  } finally {
+    conn.release();
   }
 }
 
@@ -125,6 +279,9 @@ export async function assignHousekeeper({ taskId, assignedTo = null }) {
   }
 
   const assigneeId = assignedTo ? Number(assignedTo) : null;
+  if (!assigneeId) {
+    return { success: false, error: 'A cleaning task must always be assigned to a housekeeper.' };
+  }
   try {
     await query(
       `UPDATE housekeeping_tasks SET assigned_to = ? WHERE task_id = ? AND status IN ('pending', 'in_progress')`,
@@ -236,31 +393,59 @@ export async function completeCleaning({ taskId }) {
   }
 
   try {
-    const rows = await query(
-      'SELECT task_id, status, assigned_to FROM housekeeping_tasks WHERE task_id = ? LIMIT 1',
-      [parsedTaskId]
-    );
-    if (!rows.length) {
-      return { success: false, error: 'Cleaning task not found.' };
-    }
-    const task = rows[0];
-    if (task.status !== 'in_progress') {
-      return { success: false, error: 'Only in-progress tasks can be marked as cleaning done.' };
-    }
+    const conn = await getConnection();
+    try {
+      await conn.beginTransaction();
 
-    if (isHousekeeperRole(role) && Number(task.assigned_to) !== Number(session.staff_id)) {
-      return { success: false, error: 'Unauthorized: You can only complete tasks assigned to you.' };
-    }
+      const [rows] = await conn.query(
+        'SELECT task_id, room_id, status, assigned_to FROM housekeeping_tasks WHERE task_id = ? LIMIT 1 FOR UPDATE',
+        [parsedTaskId]
+      );
+      if (!rows.length) {
+        await conn.rollback();
+        return { success: false, error: 'Cleaning task not found.' };
+      }
+      const task = rows[0];
+      if (task.status !== 'in_progress') {
+        await conn.rollback();
+        return { success: false, error: 'Only in-progress tasks can be marked as cleaning done.' };
+      }
 
-    // Housekeeper completion moves task to pending_inspection and keeps room in 'cleaning' (never releases to 'available')
-    await query(
-      `UPDATE housekeeping_tasks
-       SET status = 'pending_inspection',
-           completed_at = UTC_TIMESTAMP(),
-           completed_by = ?
-       WHERE task_id = ?`,
-      [session.staff_id, parsedTaskId]
-    );
+      if (isHousekeeperRole(role) && Number(task.assigned_to) !== Number(session.staff_id)) {
+        await conn.rollback();
+        return { success: false, error: 'Unauthorized: You can only complete tasks assigned to you.' };
+      }
+
+      await conn.query(
+        `UPDATE housekeeping_tasks
+         SET status = 'done',
+             completed_at = UTC_TIMESTAMP(),
+             completed_by = ?
+         WHERE task_id = ?`,
+        [session.staff_id, parsedTaskId]
+      );
+
+      const [openTasks] = await conn.query(
+        `SELECT COUNT(*) AS count FROM housekeeping_tasks WHERE room_id = ? AND status <> 'done'`,
+        [task.room_id]
+      );
+      if (Number(openTasks[0]?.count || 0) === 0) {
+        await conn.query(
+          `UPDATE rooms
+           SET status = 'available', notes = NULL
+           WHERE room_id = ? AND status = 'cleaning'`,
+          [task.room_id]
+        );
+      }
+
+      await drainWaitingQueueTx(conn);
+      await conn.commit();
+    } catch (txErr) {
+      await conn.rollback();
+      throw txErr;
+    } finally {
+      conn.release();
+    }
 
     revalidatePath('/housekeeping');
     revalidatePath('/rooms');
@@ -268,7 +453,7 @@ export async function completeCleaning({ taskId }) {
     return { success: true };
   } catch (err) {
     console.error('completeCleaning error:', err);
-    return { success: false, error: 'Failed to submit cleaning for inspection.' };
+    return { success: false, error: 'Failed to complete cleaning task.' };
   }
 }
 
@@ -327,6 +512,7 @@ export async function releaseRoom({ taskId }) {
       );
     }
 
+    await drainWaitingQueueTx(conn);
     await conn.commit();
     revalidatePath('/housekeeping');
     revalidatePath('/rooms');

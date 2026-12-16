@@ -19,20 +19,21 @@ export default function Modal({ isOpen, onClose, title, children, maxWidth = 'ma
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
+    <div className="fixed inset-0 !m-0 z-50 flex items-center justify-center p-4 bg-[#14213D]/45 backdrop-blur-[3px] animate-fadeIn">
       <div
         className="fixed inset-0"
         onClick={onClose}
         aria-hidden="true"
       />
-      <div className={`relative w-full ${maxWidth} max-h-[90vh] overflow-y-auto bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl p-6 text-slate-100 z-10`}>
-        <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-800">
-          <h3 className="text-lg font-semibold text-white tracking-wide">{title}</h3>
+      <div className={`relative w-full ${maxWidth} max-h-[90vh] overflow-y-auto card p-6 sm:p-7 text-[#202322] z-10`}>
+        <div className="flex items-center justify-between pb-4 mb-5 border-b border-[#14213D]/10">
+          <h3 className="font-editorial text-xl text-[#14213D]">{title}</h3>
           <button
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+            className="p-1.5 rounded-full text-[#5C574F] hover:text-[#202322] hover:bg-[#EEECE6] transition-colors"
+            aria-label="Close modal"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
         <div>{children}</div>

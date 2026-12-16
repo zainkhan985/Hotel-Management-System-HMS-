@@ -29,7 +29,7 @@ export default function ForgotPasswordPage() {
         <FormSuccessBanner message={state?.success} />
 
         <div>
-          <label htmlFor="email" className="block text-xs font-semibold text-[#22313A] mb-1.5">
+          <label htmlFor="email" className="block text-xs font-semibold text-[#202322] mb-1.5">
             Work Email
           </label>
           <input
@@ -39,7 +39,7 @@ export default function ForgotPasswordPage() {
             required
             autoComplete="email"
             placeholder="name@hotel.pk"
-            className="w-full input-coastal px-3.5 py-2.5 text-xs placeholder-[#6F7C82]/70"
+            className="w-full input-coastal px-3.5 py-2.5 text-xs placeholder-[#5C574F]/70"
           />
         </div>
 

@@ -68,12 +68,12 @@ export default function ResetPasswordPage() {
     <AuthCardShell
       eyebrow="Account Recovery"
       title="Choose New Password"
-      subtitle="Enter a new password for your Grand Horizon staff account. Reset links expire after 30 minutes."
+      subtitle="Enter a new password for your AURELMONT HOUSE staff account. Reset links expire after 30 minutes."
       footerText="Remembered your password?"
       footerLinkLabel="Back to Sign In"
       footerHref="/login"
     >
-      <Suspense fallback={<div className="py-6 text-center text-xs text-[#6F7C82]">Loading password reset form...</div>}>
+      <Suspense fallback={<div className="py-6 text-center text-xs text-[#5C574F]">Loading password reset form...</div>}>
         <ResetPasswordFormContent />
       </Suspense>
     </AuthCardShell>

@@ -1,8 +1,17 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { query } from '../../lib/db';
+import { query, getConnection } from '../../lib/db';
 import { getSession } from '../../lib/session';
+import { assignFreeHousekeeperTx } from './housekeeping';
+
+const EXCLUDED_FLOOR = 5;
+const ALLOWED_ROOM_TRANSITIONS = {
+  available: new Set(['cleaning', 'maintenance']),
+  cleaning: new Set(['available', 'maintenance']),
+  maintenance: new Set(['available', 'cleaning']),
+  occupied: new Set([])
+};
 
 const SUPERVISOR_ROLES = new Set(['admin', 'manager', 'receptionist']);
 const ADMIN_MANAGER_ROLES = new Set(['admin', 'manager']);
@@ -30,7 +39,7 @@ export async function getRoomsBoardData({ status = '', floor = '' } = {}) {
 
   try {
     if (housekeeper) {
-      const whereClauses = ["r.status IN ('cleaning', 'maintenance')"];
+      const whereClauses = ["r.status IN ('cleaning', 'maintenance')", `(r.floor IS NULL OR r.floor <> ${EXCLUDED_FLOOR})`];
       const params = [];
 
       if (status === 'cleaning' || status === 'maintenance') {
@@ -61,6 +70,7 @@ export async function getRoomsBoardData({ status = '', floor = '' } = {}) {
         SELECT status, COUNT(*) AS count
         FROM rooms
         WHERE status IN ('cleaning', 'maintenance')
+          AND (floor IS NULL OR floor <> ${EXCLUDED_FLOOR})
         GROUP BY status
       `;
 
@@ -84,8 +94,8 @@ export async function getRoomsBoardData({ status = '', floor = '' } = {}) {
       };
     }
 
-    // Supervisor / Front Desk view
-    const whereClauses = [];
+    // Supervisor / Front Desk view (exclude Floor 5)
+    const whereClauses = [`(r.floor IS NULL OR r.floor <> ${EXCLUDED_FLOOR})`];
     const params = [];
 
     if (status) {
@@ -127,7 +137,7 @@ export async function getRoomsBoardData({ status = '', floor = '' } = {}) {
 
     const [rooms, countRows, roomTypes] = await Promise.all([
       query(roomsSql, params),
-      query('SELECT status, COUNT(*) AS count FROM rooms GROUP BY status'),
+      query(`SELECT status, COUNT(*) AS count FROM rooms WHERE (floor IS NULL OR floor <> ${EXCLUDED_FLOOR}) GROUP BY status`),
       ADMIN_MANAGER_ROLES.has(role)
         ? query('SELECT room_type_id, name, base_price FROM room_types ORDER BY base_price')
         : Promise.resolve([]),
@@ -150,7 +160,7 @@ export async function getRoomsBoardData({ status = '', floor = '' } = {}) {
   }
 }
 
-export async function updateRoomStatus({ roomId, status, notes = '' }) {
+export async function updateRoomStatus({ roomId, status, notes = '', maintenanceExpense = 0 }) {
   const session = await getSession();
   if (!session?.staff_id) {
     return { success: false, error: 'Unauthorized: Please sign in.' };
@@ -213,16 +223,64 @@ export async function updateRoomStatus({ roomId, status, notes = '' }) {
       };
     }
 
-    const cleanNote = String(notes || '').trim();
+    const currentStatus = roomRows[0].status;
+    if (currentStatus === status) {
+      return { success: false, error: `Room is already in '${status}' status.` };
+    }
+
+    const allowedNext = ALLOWED_ROOM_TRANSITIONS[currentStatus] || new Set();
+    if (!allowedNext.has(status)) {
+      return {
+        success: false,
+        error: currentStatus === 'occupied'
+          ? 'Cannot change status while a guest is checked in. Complete Check-Out first.'
+          : `Invalid status transition from '${currentStatus}' to '${status}'.`
+      };
+    }
+
+    const cleanNote = status === 'available' ? null : (String(notes || '').trim() || null);
     if (housekeeper && !cleanNote) {
       return { success: false, error: 'Please describe the maintenance issue before submitting.' };
     }
 
-    await query('UPDATE rooms SET status = ?, notes = ? WHERE room_id = ?', [
-      status,
-      cleanNote || null,
-      parsedRoomId,
-    ]);
+    const expenseAmount = Number(maintenanceExpense || 0);
+    if (status === 'maintenance' && (Number.isNaN(expenseAmount) || expenseAmount < 0)) {
+      return { success: false, error: 'Maintenance expense must be a non-negative amount.' };
+    }
+
+    const conn = await getConnection();
+    try {
+      await conn.beginTransaction();
+      await conn.query('UPDATE rooms SET status = ?, notes = ? WHERE room_id = ?', [
+        status,
+        cleanNote,
+        parsedRoomId,
+      ]);
+      if (status === 'maintenance' && expenseAmount > 0) {
+        await conn.query(
+          `INSERT INTO maintenance_expenses (room_id, amount, description, recorded_by)
+           VALUES (?, ?, ?, ?)`,
+          [parsedRoomId, expenseAmount, cleanNote || 'Room maintenance expense', session.staff_id]
+        );
+      } else if (status === 'available') {
+        await conn.query(
+          `UPDATE housekeeping_tasks
+           SET status = 'done',
+               completed_at = COALESCE(completed_at, UTC_TIMESTAMP()),
+               completed_by = COALESCE(completed_by, ?)
+           WHERE room_id = ? AND status <> 'done'`,
+          [session.staff_id, parsedRoomId]
+        );
+      } else if (status === 'cleaning') {
+        await assignFreeHousekeeperTx(conn, parsedRoomId, cleanNote || 'Room marked for cleaning');
+      }
+      await conn.commit();
+    } catch (txErr) {
+      await conn.rollback();
+      throw txErr;
+    } finally {
+      conn.release();
+    }
 
     revalidatePath('/rooms');
     revalidatePath('/housekeeping');
@@ -245,6 +303,12 @@ export async function createNewRoom({ roomNumber, floor, roomTypeId, notes = '' 
   const typeId = Number(roomTypeId);
   if (!num || !typeId) {
     return { success: false, error: 'Room number and room type are required.' };
+  }
+  if (!/^\d{1,5}$/.test(num)) {
+    return { success: false, error: 'Room number must contain only digits (1–5 digits, e.g. 301).' };
+  }
+  if (floor !== undefined && floor !== null && Number(floor) === EXCLUDED_FLOOR) {
+    return { success: false, error: 'Floor 5 is excluded from hotel inventory.' };
   }
 
   try {

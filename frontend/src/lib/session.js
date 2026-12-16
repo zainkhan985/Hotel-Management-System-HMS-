@@ -2,7 +2,7 @@ import { SignJWT, jwtVerify } from 'jose';
 import { cookies } from 'next/headers';
 
 export const SESSION_COOKIE_NAME = 'hms_session';
-export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days
+export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 8; // 8 hours
 
 function getJwtSecretBytes() {
   const secret =
@@ -50,5 +50,6 @@ export async function getSession() {
     role: payload.role || payload.role_name,
     role_name: payload.role_name || payload.role,
     role_id: payload.role_id,
+    exp: payload.exp || null,
   };
 }

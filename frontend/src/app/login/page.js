@@ -42,7 +42,7 @@ function LoginFormContent() {
       />
 
       <div>
-        <label htmlFor="email" className="block text-xs font-semibold text-[#22313A] mb-1.5">
+        <label htmlFor="email" className="block text-xs font-semibold text-[#202322] mb-1.5">
           Work Email
         </label>
         <input
@@ -52,7 +52,7 @@ function LoginFormContent() {
           required
           autoComplete="email"
           placeholder="name@hotel.pk"
-          className="w-full input-coastal px-3.5 py-2.5 text-xs placeholder-[#6F7C82]/70"
+          className="w-full input-coastal px-3.5 py-2.5 text-xs placeholder-[#5C574F]/70"
         />
       </div>
 
@@ -67,7 +67,7 @@ function LoginFormContent() {
         <div className="mt-1.5 flex justify-end">
           <Link
             href="/forgot-password"
-            className="text-[11px] font-semibold text-[#1F4E5F] hover:text-[#E07A5F] transition-colors"
+            className="text-[11px] font-semibold text-[#14213D] hover:text-[#8C3B2B] transition-colors"
           >
             Forgot password?
           </Link>
@@ -87,11 +87,11 @@ export default function LoginPage() {
       eyebrow="Staff Portal"
       title="Welcome Back"
       subtitle="Sign in with your hotel staff email to access the front desk and floor rack."
-      footerText="New team member?"
-      footerLinkLabel="Create a staff account"
-      footerHref="/signup"
+      footerText="Need an account? Contact your administrator."
+      footerLinkLabel="Back to Sign In"
+      footerHref="/login"
     >
-      <Suspense fallback={<div className="py-6 text-center text-xs text-[#6F7C82]">Loading sign-in form...</div>}>
+      <Suspense fallback={<div className="py-6 text-center text-xs text-[#5C574F]">Loading sign-in form...</div>}>
         <LoginFormContent />
       </Suspense>
     </AuthCardShell>

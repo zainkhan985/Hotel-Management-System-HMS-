@@ -1,78 +1,76 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { api } from './api';
+import { logout } from '../app/actions/auth';
 
 const AuthContext = createContext(null);
+const DEFAULT_IDLE_MINUTES = 30;
 
-export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+export function AuthProvider({ initialUser = null, children }) {
+  const [user, setUser] = useState(initialUser);
 
   useEffect(() => {
-    async function loadUser() {
-      const token = localStorage.getItem('hms_token');
-      if (token) {
-        try {
-          const res = await api.getMe();
-          if (res.success && res.user) {
-            setUser(res.user);
-          } else {
-            localStorage.removeItem('hms_token');
-          }
-        } catch (err) {
-          console.warn('Session expired or invalid, auto-logging into default admin account...');
-          await autoLoginDefault();
+    setUser(initialUser || null);
+  }, [initialUser]);
+
+  useEffect(() => {
+    if (!user?.staff_id) return;
+
+    const parsedMinutes = Number(process.env.NEXT_PUBLIC_IDLE_TIMEOUT_MINUTES || DEFAULT_IDLE_MINUTES);
+    const idleTimeoutMs = Math.max(1, Number.isFinite(parsedMinutes) ? parsedMinutes : DEFAULT_IDLE_MINUTES) * 60 * 1000;
+
+    let idleTimer = null;
+    let expiryTimer = null;
+    let loggingOut = false;
+
+    async function triggerAutoLogout() {
+      if (loggingOut) return;
+      loggingOut = true;
+      setUser(null);
+      try {
+        await logout();
+      } catch {
+        if (typeof window !== 'undefined') {
+          window.location.href = '/login';
         }
+      }
+    }
+
+    function resetIdleTimer() {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(triggerAutoLogout, idleTimeoutMs);
+    }
+
+    const events = ['mousedown', 'keydown', 'touchstart', 'scroll'];
+    let lastReset = 0;
+    function onActivity() {
+      const now = Date.now();
+      if (now - lastReset < 10000) return;
+      lastReset = now;
+      resetIdleTimer();
+    }
+
+    resetIdleTimer();
+    events.forEach((ev) => window.addEventListener(ev, onActivity, { passive: true }));
+
+    if (user.exp) {
+      const msUntilExp = user.exp * 1000 - Date.now();
+      if (msUntilExp <= 0) {
+        triggerAutoLogout();
       } else {
-        // Auto-login into default admin for instant evaluation
-        await autoLoginDefault();
+        expiryTimer = setTimeout(triggerAutoLogout, msUntilExp);
       }
-      setLoading(false);
     }
-    loadUser();
-  }, []);
 
-  async function autoLoginDefault() {
-    try {
-      const res = await api.login('admin', 'admin123');
-      if (res.success) {
-        localStorage.setItem('hms_token', res.token);
-        setUser(res.user);
-      }
-    } catch (e) {
-      console.warn('Could not auto-login to backend yet:', e.message);
-    }
-  }
-
-  async function login(username, password) {
-    const res = await api.login(username, password);
-    if (res.success && res.token) {
-      localStorage.setItem('hms_token', res.token);
-      setUser(res.user);
-      return res.user;
-    }
-    throw new Error(res.error || 'Login failed');
-  }
-
-  function logout() {
-    localStorage.removeItem('hms_token');
-    setUser(null);
-  }
-
-  async function quickSwitchRole(roleName) {
-    const roleAccounts = {
-      Admin: { user: 'admin', pass: 'admin123' },
-      Manager: { user: 'manager1', pass: 'manager123' },
-      Receptionist: { user: 'recep1', pass: 'recep123' },
-      Housekeeping: { user: 'hk1', pass: 'hk123' }
+    return () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      if (expiryTimer) clearTimeout(expiryTimer);
+      events.forEach((ev) => window.removeEventListener(ev, onActivity));
     };
-    const creds = roleAccounts[roleName] || roleAccounts.Admin;
-    return login(creds.user, creds.pass);
-  }
+  }, [user]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, quickSwitchRole }}>
+    <AuthContext.Provider value={{ user, loading: false }}>
       {children}
     </AuthContext.Provider>
   );

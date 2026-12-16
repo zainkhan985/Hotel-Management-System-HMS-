@@ -13,9 +13,10 @@ import {
   signSessionToken,
 } from '../../lib/session';
 
+import { validateEmail, validatePhone } from '../../lib/validators';
+
 const SALT_ROUNDS = 12;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
-const ALLOWED_SIGNUP_ROLES = ['Receptionist', 'Housekeeping', 'Accountant', 'Manager'];
 
 function sha256Hex(value) {
   return crypto.createHash('sha256').update(String(value)).digest('hex');
@@ -68,129 +69,126 @@ function matchesEnvInviteCode(submittedCode) {
 }
 
 export async function signUp(prevState, formData) {
-  const rawName = String(formData.get('name') || '').trim();
-  const rawEmail = String(formData.get('email') || '').trim().toLowerCase();
+  const inviteToken = String(formData.get('inviteToken') || '').trim();
   const password = String(formData.get('password') || '');
-  const rawRole = String(formData.get('role') || '').trim();
-  const inviteCode = String(formData.get('inviteCode') || '').trim().toUpperCase();
+  const confirmPassword = String(formData.get('confirmPassword') || '');
 
-  if (rawName.length < 2) {
-    return { error: 'Please enter your full name (at least 2 characters).' };
-  }
-  if (!EMAIL_REGEX.test(rawEmail)) {
-    return { error: 'Please enter a valid work email address.' };
+  if (!inviteToken) {
+    return { error: 'A valid single-use invitation link from your administrator is required.' };
   }
   if (password.length < 6) {
     return { error: 'Password must be at least 6 characters long.' };
   }
-  if (!inviteCode) {
-    return { error: 'An Admin-issued invite code is required to register.' };
-  }
-  if (rawRole.toLowerCase() === 'admin') {
-    return { error: 'Admin accounts can only be created by an existing administrator.' };
+  if (password !== confirmPassword) {
+    return { error: 'Passwords do not match.' };
   }
 
-  let matchedRole = ALLOWED_SIGNUP_ROLES.find(
-    (r) => r.toLowerCase() === rawRole.toLowerCase()
-  );
-  if (!matchedRole) {
-    return { error: 'Please select a valid staff role.' };
-  }
-
-  const verificationCode = String(crypto.randomInt(100000, 1000000));
-  const verificationHash = sha256Hex(verificationCode);
   let conn = null;
+  let sessionToken = null;
+  let redirectTarget = '/';
 
   try {
     conn = await getConnection();
     await conn.beginTransaction();
 
-    let claimedInviteId = null;
-    const isEnvInvite = matchesEnvInviteCode(inviteCode);
+    const tokenHash = sha256Hex(inviteToken);
+    const [inviteRows] = await conn.execute(
+      `SELECT i.invite_id, i.role_id, i.first_name, i.last_name, i.email, i.phone,
+              i.used_by, i.is_revoked, i.expires_at, r.role_name
+       FROM staff_invites i
+       JOIN roles r ON r.role_id = i.role_id
+       WHERE i.token_hash = ?
+       LIMIT 1
+       FOR UPDATE`,
+      [tokenHash]
+    );
 
-    if (!isEnvInvite) {
-      const [inviteRows] = await conn.execute(
-        `SELECT i.invite_id, i.role_id, r.role_name
-         FROM staff_invites i
-         LEFT JOIN roles r ON r.role_id = i.role_id
-         WHERE i.code = ?
-           AND i.is_revoked = FALSE
-           AND i.used_by IS NULL
-           AND i.expires_at > UTC_TIMESTAMP()
-         LIMIT 1
-         FOR UPDATE`,
-        [inviteCode]
-      );
+    if (!inviteRows || inviteRows.length === 0) {
+      await conn.rollback();
+      return { error: 'This invitation link is invalid.' };
+    }
 
-      if (!inviteRows || inviteRows.length === 0) {
-        await conn.rollback();
-        return { error: 'Invalid, expired, or already used invite code.' };
-      }
+    const invite = inviteRows[0];
+    if (invite.is_revoked) {
+      await conn.rollback();
+      return { error: 'This invitation has been revoked by an administrator.' };
+    }
+    if (invite.used_by) {
+      await conn.rollback();
+      return { error: 'This invitation link has already been used.' };
+    }
+    if (new Date(invite.expires_at).getTime() <= Date.now()) {
+      await conn.rollback();
+      return { error: 'This invitation link has expired. Ask an administrator for a new one.' };
+    }
+    if (!invite.role_name || String(invite.role_name).toLowerCase() === 'admin') {
+      await conn.rollback();
+      return { error: 'Admin accounts cannot be created through invitation links.' };
+    }
 
-      const invite = inviteRows[0];
-      if (invite.role_name) {
-        if (invite.role_name.toLowerCase() === 'admin') {
-          await conn.rollback();
-          return { error: 'Admin accounts cannot be created through self-registration.' };
-        }
-        if (invite.role_name.toLowerCase() !== matchedRole.toLowerCase()) {
-          await conn.rollback();
-          return {
-            error: `This invite code is issued specifically for the ${invite.role_name} role.`,
-          };
-        }
-        matchedRole = invite.role_name;
-      }
-
-      claimedInviteId = invite.invite_id;
+    const inviteEmail = String(invite.email || '').trim().toLowerCase();
+    const invitePhone = String(invite.phone || '').trim();
+    const emailErr = validateEmail(inviteEmail, { required: true });
+    if (emailErr) {
+      await conn.rollback();
+      return { error: emailErr };
+    }
+    const phoneErr = validatePhone(invitePhone, { required: true });
+    if (phoneErr) {
+      await conn.rollback();
+      return { error: phoneErr };
     }
 
     const [existingEmail] = await conn.execute(
       'SELECT staff_id FROM staff WHERE LOWER(email) = ? LIMIT 1',
-      [rawEmail]
+      [inviteEmail]
     );
     if (existingEmail.length > 0) {
       await conn.rollback();
       return { error: 'An account with this email already exists.' };
     }
 
-    const [roleRows] = await conn.execute(
-      'SELECT role_id, role_name FROM roles WHERE LOWER(role_name) = ? LIMIT 1',
-      [matchedRole.toLowerCase()]
-    );
-    if (!roleRows || roleRows.length === 0) {
-      await conn.rollback();
-      return { error: `Role "${matchedRole}" is not configured in the database.` };
-    }
-
-    const roleRow = roleRows[0];
-    const { firstName, lastName } = splitFullName(rawName);
-    const username = await generateUniqueUsername(conn, rawEmail);
+    const firstName = String(invite.first_name || '').trim().slice(0, 50) || 'Staff';
+    const lastName = String(invite.last_name || '').trim().slice(0, 50) || 'Member';
+    const username = await generateUniqueUsername(conn, inviteEmail);
     const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
 
     const [insertRes] = await conn.execute(
       `INSERT INTO staff (
-         role_id, first_name, last_name, username, password_hash, email,
+         role_id, first_name, last_name, username, password_hash, email, phone,
          email_verified, verification_code_hash, verification_expires, hire_date, is_active
        )
-       VALUES (?, ?, ?, ?, ?, ?, FALSE, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 15 MINUTE), CURDATE(), 1)`,
-      [roleRow.role_id, firstName, lastName, username, passwordHash, rawEmail, verificationHash]
+       VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, NULL, NULL, CURDATE(), 1)`,
+      [invite.role_id, firstName, lastName, username, passwordHash, inviteEmail, invitePhone]
     );
 
-    if (claimedInviteId) {
-      const [claimRes] = await conn.execute(
-        `UPDATE staff_invites
-         SET used_by = ?, used_at = UTC_TIMESTAMP()
-         WHERE invite_id = ? AND used_by IS NULL`,
-        [insertRes.insertId, claimedInviteId]
-      );
-      if (claimRes.affectedRows !== 1) {
-        await conn.rollback();
-        return { error: 'This invite code has already been used.' };
-      }
+    const [claimRes] = await conn.execute(
+      `UPDATE staff_invites
+       SET used_by = ?, used_at = UTC_TIMESTAMP()
+       WHERE invite_id = ? AND used_by IS NULL`,
+      [insertRes.insertId, invite.invite_id]
+    );
+    if (claimRes.affectedRows !== 1) {
+      await conn.rollback();
+      return { error: 'This invitation link has already been used.' };
     }
 
     await conn.commit();
+
+    sessionToken = await signSessionToken({
+      staff_id: insertRes.insertId,
+      username,
+      first_name: firstName,
+      last_name: lastName,
+      email: inviteEmail,
+      role: invite.role_name,
+      role_id: invite.role_id,
+    });
+
+    const normalizedRole = String(invite.role_name).trim().toLowerCase();
+    redirectTarget = normalizedRole === 'housekeeping' || normalizedRole === 'housekeeper'
+      ? '/housekeeping'
+      : '/';
   } catch (err) {
     if (conn) {
       try {
@@ -205,18 +203,8 @@ export async function signUp(prevState, formData) {
     if (conn) conn.release();
   }
 
-  try {
-    await sendEmail({
-      to: rawEmail,
-      subject: 'Grand Horizon PMS — Verify Your Email Address',
-      text: `Welcome to Grand Horizon Resort.\n\nYour 6-digit email verification code is: ${verificationCode}\nThis code expires in 15 minutes.`,
-      html: `<p>Welcome to <strong>Grand Horizon Resort</strong>.</p><p>Your 6-digit email verification code is:</p><p style="font-size:24px;font-weight:bold;letter-spacing:4px;">${verificationCode}</p><p>This code expires in 15 minutes.</p>`,
-    });
-  } catch (mailErr) {
-    console.error('Verification email dispatch error:', mailErr);
-  }
-
-  redirect(`/verify-email?email=${encodeURIComponent(rawEmail)}`);
+  setSessionCookie(sessionToken);
+  redirect(redirectTarget);
 }
 
 export async function signIn(prevState, formData) {
@@ -382,7 +370,7 @@ export async function resendVerificationCode(prevState, formData) {
 
       await sendEmail({
         to: rawEmail,
-        subject: 'Grand Horizon PMS — New Verification Code',
+        subject: 'AURELMONT HOUSE PMS — New Verification Code',
         text: `Your new 6-digit email verification code is: ${code}\nThis code expires in 15 minutes.`,
         html: `<p>Your new 6-digit email verification code is:</p><p style="font-size:24px;font-weight:bold;letter-spacing:4px;">${code}</p><p>This code expires in 15 minutes.</p>`,
       });
@@ -430,9 +418,9 @@ export async function requestPasswordReset(prevState, formData) {
 
       await sendEmail({
         to: rawEmail,
-        subject: 'Grand Horizon PMS — Password Reset Request',
+        subject: 'AURELMONT HOUSE PMS — Password Reset Request',
         text: `Hello ${users[0].first_name || 'Staff'},\n\nUse the link below to reset your password (valid for 30 minutes):\n${resetUrl}\n\nIf you did not request this, you can safely ignore this message.`,
-        html: `<p>Hello ${users[0].first_name || 'Staff'},</p><p>Click below to reset your Grand Horizon PMS password (valid for 30 minutes):</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you did not request this, please ignore this email.</p>`,
+        html: `<p>Hello ${users[0].first_name || 'Staff'},</p><p>Click below to reset your AURELMONT HOUSE PMS password (valid for 30 minutes):</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you did not request this, please ignore this email.</p>`,
       });
     }
 

@@ -7,6 +7,7 @@ const PUBLIC_AUTH_ROUTES = new Set([
   '/verify-email',
   '/forgot-password',
   '/reset-password',
+  '/booking-status',
 ]);
 
 const ROLE_ROUTE_ALLOWLIST: Record<string, string[]> = {

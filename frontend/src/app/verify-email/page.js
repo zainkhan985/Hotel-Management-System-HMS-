@@ -33,7 +33,7 @@ function VerifyEmailContent() {
 
       <form action={verifyAction} className="space-y-4">
         <div>
-          <label htmlFor="email" className="block text-xs font-semibold text-[#22313A] mb-1.5">
+          <label htmlFor="email" className="block text-xs font-semibold text-[#202322] mb-1.5">
             Work Email
           </label>
           <input
@@ -44,12 +44,12 @@ function VerifyEmailContent() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="name@hotel.pk"
-            className="w-full input-coastal px-3.5 py-2.5 text-xs placeholder-[#6F7C82]/70"
+            className="w-full input-coastal px-3.5 py-2.5 text-xs placeholder-[#5C574F]/70"
           />
         </div>
 
         <div>
-          <label htmlFor="code" className="block text-xs font-semibold text-[#22313A] mb-1.5">
+          <label htmlFor="code" className="block text-xs font-semibold text-[#202322] mb-1.5">
             6-Digit Verification Code
           </label>
           <input
@@ -62,9 +62,9 @@ function VerifyEmailContent() {
             required
             autoComplete="one-time-code"
             placeholder="000000"
-            className="w-full input-coastal px-4 py-3 text-center text-lg font-mono font-bold tracking-[0.4em] placeholder-[#6F7C82]/50"
+            className="w-full input-coastal px-4 py-3 text-center text-lg font-mono font-bold tracking-[0.4em] placeholder-[#5C574F]/50"
           />
-          <p className="text-[11px] text-[#6F7C82] mt-1.5">
+          <p className="text-[11px] text-[#5C574F] mt-1.5">
             Check your inbox (or the server console in local dev) for your 6-digit code. Expires in 15 minutes.
           </p>
         </div>
@@ -96,7 +96,7 @@ export default function VerifyEmailPage() {
       footerLinkLabel="Back to Sign In"
       footerHref="/login"
     >
-      <Suspense fallback={<div className="py-6 text-center text-xs text-[#6F7C82]">Loading verification form...</div>}>
+      <Suspense fallback={<div className="py-6 text-center text-xs text-[#5C574F]">Loading verification form...</div>}>
         <VerifyEmailContent />
       </Suspense>
     </AuthCardShell>

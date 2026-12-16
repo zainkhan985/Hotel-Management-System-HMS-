@@ -1,29 +1,48 @@
 import "./globals.css";
+import localFont from "next/font/local";
 import { AuthProvider } from "../lib/authContext";
-import Sidebar from "../components/Sidebar";
-import Header from "../components/Header";
+import { getSession } from "../lib/session";
+import AppShell from "../components/AppShell";
+import { DialogProvider } from "../components/DialogProvider";
+
+const geistSans = localFont({
+  src: "./fonts/GeistVF.woff",
+  variable: "--font-sans",
+  weight: "100 900",
+});
+
+const geistMono = localFont({
+  src: "./fonts/GeistMonoVF.woff",
+  variable: "--font-geist-mono",
+  weight: "100 900",
+});
 
 export const metadata = {
-  title: "Grand Horizon - Hotel Management System (HMS)",
-  description: "Enterprise Hotel Management System built with Next.js, Node.js and MySQL",
+  title: "AURELMONT HOUSE — Domaine d'Aurelmont PMS",
+  description: "AURELMONT HOUSE Front Desk, Housekeeping & Estate Operations",
 };
 
-export default function RootLayout({ children }) {
+export default async function RootLayout({ children }) {
+  const session = await getSession();
+
   return (
-    <html lang="en" className="dark">
-      <body className="bg-slate-950 text-slate-100 antialiased selection:bg-blue-600 selection:text-white">
-        <AuthProvider>
-          <div className="flex h-screen w-screen overflow-hidden">
-            <Sidebar />
-            <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-              <Header />
-              <main className="flex-1 overflow-y-auto p-6 lg:p-8">
-                <div className="max-w-7xl mx-auto w-full pb-12">
-                  {children}
-                </div>
-              </main>
-            </div>
-          </div>
+    <html
+      lang="en"
+      className={`${geistSans.variable} ${geistMono.variable}`}
+    >
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&family=Manrope:wght@400;500;600;700&display=swap"
+        />
+      </head>
+      <body className="bg-[#EEECE6] text-[#202322] font-sans antialiased selection:bg-[#14213D] selection:text-[#F7F4EE]">
+        <AuthProvider initialUser={session}>
+          <DialogProvider>
+            <AppShell>{children}</AppShell>
+          </DialogProvider>
         </AuthProvider>
       </body>
     </html>
